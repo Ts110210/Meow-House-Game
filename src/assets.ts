@@ -1,13 +1,17 @@
 // 素材加载器。每个素材位按这个顺序找图：页面里上传的 → public/assets/ 里的文件 → 没有（用代码画的占位图）。
 import { ASSETS } from './assets.config';
-import { DESTS, FUR_COLORS, SEASON_NAMES, ZONES, DECOR, SKINS, ROOM_THEMES } from './config';
-import { blobs } from './platform/storage';
+import { DESTS, FUR_COLORS, SEASON_NAMES, ZONES, DECOR, SKINS, ROOM_THEMES, DEFAULT_ROOM, DEFAULT_SKIN } from './config';
+import { blobs, kv } from './platform/storage';
 import { fileToDataUrl, knockOutWhite, loadImage } from './sprites';
 
 export type Pic = HTMLCanvasElement;
 export interface Slot { key: string; group: string; name: string; src: string; hint: string; kind: 'room' | 'object' | 'pet' | 'postcard' | 'avatar' }
 
 export class AssetStore {
+  /** 只跳过本机导入的素材，不清除文件，也不影响自定义宠物和存档。 */
+  readonly preview = kv.get('meow-gouache-preview') === '1';
+  get hasUploads() { return [...this.from.values()].includes('upload'); }
+  togglePreview() { return kv.set('meow-gouache-preview', this.preview ? '0' : '1'); }
   private pics = new Map<string, Pic>();
   private from = new Map<string, 'file' | 'upload'>();
   private listeners = new Set<(key: string) => void>();
@@ -45,9 +49,24 @@ export class AssetStore {
     return out;
   }
 
-  get(key: string): Pic | undefined { return this.pics.get(key); }
-  /** 某一款皮肤（或某一套房间风格）的图片；那一款没有图片时退回默认款的图片 */
-  getSkinned(key: string, id?: string): Pic | undefined { return (id ? this.pics.get(`${key}@${id}`) : undefined) ?? this.pics.get(key); }
+  get(key: string): Pic | undefined {
+    // 自己上传了猫的主图时，不能串用水粉猫的头像和爬梯子动作。
+    if (this.from.get(key) === 'file' && (key.startsWith('avatar.') || key.startsWith('pet2.'))
+        && this.from.get('pet.' + key.split('.')[1]) === 'upload') return undefined;
+    return this.pics.get(key);
+  }
+  /** 保留玩家导入的底图。内置原木、暖木图不覆盖其他皮肤的程序配色。 */
+  getSkinned(key: string, id?: string): Pic | undefined {
+    const variant = id && this.pics.get(`${key}@${id}`);
+    if (variant) return variant;
+    const base = key.startsWith('room.') ? DEFAULT_ROOM : DEFAULT_SKIN;
+    return !id || id === base || this.from.get(key) === 'upload' ? this.pics.get(key) : undefined;
+  }
+
+  /** 只对随包附带的默认图片使用配套的定位数据。 */
+  isBundled(key: string, pic?: Pic): boolean {
+    return !!pic && this.from.get(key) === 'file' && this.pics.get(key) === pic;
+  }
   status(key: string): 'upload' | 'file' | 'code' { return this.from.get(key) ?? 'code'; }
   onChange(fn: (key: string) => void) { this.listeners.add(fn); }
 
@@ -65,7 +84,7 @@ export class AssetStore {
   private async loadSlot(slot: Slot) {
     this.pics.delete(slot.key); this.from.delete(slot.key);
     try {
-      const raw = await blobs.get('asset:' + slot.key);
+      const raw = this.preview ? null : await blobs.get('asset:' + slot.key);
       if (raw) {
         const { url, removeWhite } = JSON.parse(raw) as { url: string; removeWhite: boolean };
         this.pics.set(slot.key, this.toCanvas(await loadImage(url), slot, removeWhite)); this.from.set(slot.key, 'upload');

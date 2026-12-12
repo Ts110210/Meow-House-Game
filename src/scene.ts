@@ -253,9 +253,14 @@ export class Scene {
   private zoneHasImage(i: number) {
     return bg.full || !!this.roomPic(`room.zone.${ZONES[i].id}`) || (!!this.roomPic('room.strip') && i < ASSETS.room.strip.coverZones);
   }
-  /** 现在这套房间风格的背景图；这一套没有图片时用默认那一套的 */
   private room() { return sim.roomOf(this.game.state); }
-  private roomPic(key: string) { return this.assets.getSkinned(key, this.room());
+  /** 自带的户外图是晴天的；其他时段仍由程序画天空、星月和积雪。 */
+  private roomPic(key: string, env?: Env) {
+    const pic = this.assets.getSkinned(key, this.room());
+    if (env && this.assets.isBundled(key, pic) && (key === 'room.top' || key === 'room.zone.balcony' || key === 'room.zone.garden')) {
+      if (env.time !== 'day' || env.weather === 'rain' || env.season === 'winter') return undefined;
+    }
+    return pic;
   }
 
   /** 素材变了之后重建所有贴图 */
@@ -277,13 +282,15 @@ export class Scene {
     this.stripArt = full ? this.tiled(full, full.height - half, half) : strip ? this.tiled(strip, 0, strip.height) : null;
     if (this.stripArt) this.bgLayer.addChild(this.stripArt.c);
     this.zoneSprites = ZONES.map((z, i) => {
-      const img = bg.full ? null : this.roomPic(`room.zone.${z.id}`);
-      if (!img && strip && i < cover) return null;
+      const key = `room.zone.${z.id}`;
+      const img = bg.full ? null : this.roomPic(key, env);
+      // 导入的长图仍盖住默认背景，单独上传的区域图优先级最高。
+      if (strip && i < cover && (!img || this.assets.isBundled(key, img))) return null;
       const sp = new Sprite(this.tex(img ?? drawZone(z.id, i, env, room))); this.bgLayer.addChild(sp);
       return { sp, code: !img };
     });
     // 上面那一层：有上层图就切成 8 段（每段在一个区域的正上方），没有就用代码画
-    const top = this.roomPic('room.top'); this.topCode = !top && !full;
+    const top = this.roomPic('room.top', env); this.topCode = !full && (!top || this.assets.isBundled('room.top', top));
     this.fullTop = full ? this.tiled(full, 0, half) : null; this.topSprites = [];
     if (this.fullTop) this.bgLayer.addChild(this.fullTop.c);
     else this.topSprites = ZONES.map((_, i) => { const sp = new Sprite(this.tex(top ? this.topPiece(top, i) : drawTop(i * BASE_ZW, BASE_ZW, env, room))); this.bgLayer.addChild(sp); return sp; });
@@ -331,8 +338,19 @@ export class Scene {
   private redrawForEnv() {
     const env = this.env();
     const swap = (sp: Sprite, cv: HTMLCanvasElement) => { const old = sp.texture; sp.texture = this.tex(cv); this.textures = this.textures.filter((t) => t !== old); old.destroy(true); };
-    this.zoneSprites.forEach((z, i) => { if (z && z.code) swap(z.sp, drawZone(ZONES[i].id, i, env, this.room())); });
-    if (this.topCode) this.topSprites.forEach((sp, i) => swap(sp, drawTop(i * BASE_ZW, BASE_ZW, env, this.room())));
+    this.zoneSprites.forEach((z, i) => {
+      if (!z) return;
+      const id = ZONES[i].id;
+      if (!z.code && !OUTDOOR.includes(id)) return;
+      const img = this.roomPic(`room.zone.${id}`, env);
+      if (img && !z.code) return;
+      z.code = !img;
+      swap(z.sp, img ?? drawZone(id, i, env, this.room()));
+    });
+    if (this.topCode) {
+      const top = this.roomPic('room.top', env);
+      this.topSprites.forEach((sp, i) => swap(sp, top ? this.topPiece(top, i) : drawTop(i * BASE_ZW, BASE_ZW, env, this.room())));
+    }
     this.placeArt();
   }
 
@@ -465,9 +483,9 @@ export class Scene {
         front.anchor.set(0.5, 1); front.width = sp.width; front.height = sp.height * (1 - from); front.position.set(sp.x, sp.y); front.visible = false;
         this.addSorted(front, pos.y + 0.2); this.fronts.set(kind, front); // 里面的宠物排在家具和这一层之间
       }
-      // 相册墙：占位图的四个相框里放最近的四张明信片（换成自己的相册墙图片后不放，因为不知道相框在哪）
-      if (kind === 'album' && !img && src) {
-        const FRAMES = [[11, 27, 58, 42], [93, 11, 44, 60], [19, 95, 42, 56], [85, 99, 54, 40]]; const kx = sp.width / 150, ky = sp.height / 170;
+      // 自带的两套相框都有定位数据，玩家上传的相册仍按原图显示。
+      if (kind === 'album' && src && (!img || this.assets.isBundled('object.album', img))) {
+        const FRAMES = img ? ASSETS.albumFrames : [[11, 27, 58, 42], [93, 11, 44, 60], [19, 95, 42, 56], [85, 99, 54, 40]]; const kx = sp.width / 150, ky = sp.height / 170;
         sim.shownPostcards(s).forEach((card, i) => {
           const [fx, fy, fw, fh] = FRAMES[i];
           const full = renderPostcard(card, card.petIds.map((id) => this.game.spriteOf(this.game.pet(id))), this.assets.get(`postcard.${card.destId}`));
@@ -1205,7 +1223,9 @@ export class Scene {
   private perchSpot(kind: string, slot: number, sc: number): { x: number; y: number; z: number } | null {
     const A = this.anchor(kind), st = STATIONS[kind]?.[slot]; if (!A || !st?.perch) return null;
     if (kind === 'tub') { const rim = A.y - A.h * (1 - (ASSETS.objects.tub.frontFrom ?? 0.2)); return { x: A.x + st.dx * (A.w / 260), y: rim + (0.9 * 256 - 152) * sc, z: A.y + 0.1 }; }
-    return { x: A.x + st.perch[0] * A.w, y: A.y - st.perch[1] * A.h, z: st.inside ? A.y + 0.1 : A.y + 0.3 + slot * 0.01 };
+    const spot = ASSETS.perchOnArt[kind]?.[slot];
+    const [u, v] = spot && this.assets.isBundled(`object.${kind}`, (this.objSprites.get(kind) as any)?.art) ? spot : st.perch;
+    return { x: A.x + u * A.w, y: A.y - v * A.h, z: st.inside ? A.y + 0.1 : A.y + 0.3 + slot * 0.01 };
   }
 
   /** 去占一件家具的位置。满了、或者这件家具现在不在房间里，就返回 false。want = 只要这一个位置。

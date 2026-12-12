@@ -1241,12 +1241,26 @@ export class UI {
     } });
   }
 
+  private artPreviewControl() {
+    const assets = this.game.assets;
+    if (!assets.preview && !assets.hasUploads) return null;
+    return h('div', { class: 'card' },
+      h('button', { class: 'btn block', onclick: () => {
+        this.game.save();
+        if (!this.game.saveOk) { this.toast('存档未成功，暂时无法重载'); return; }
+        if (!assets.togglePreview()) { this.toast('设备无法保存画风设置'); return; }
+        window.location.reload();
+      } }, assets.preview ? '恢复导入素材' : '预览水粉画风'),
+      h('p', { class: 'soft' }, assets.preview ? '正在预览内置水粉。恢复导入素材后可继续替换图片。' : '保存进度后重新加载，暂时隐藏本机导入的图片。可以随时切回来。'));
+  }
+
   /** 设置：声音、界面大小、提醒、季节、光影、背屏预览、开发者面板、清空存档 */
   openSettings() {
     this.resetArmed = false;
     this.open({ title: '设置', render: () => {
       const s = this.game.state;
       return [
+        this.artPreviewControl(),
         h('h3', null, '声音'),
         h('label', { class: 'volume' }, '音乐', h('input', { type: 'range', min: '0', max: '100', step: '5', value: String(Math.round(audioSettings.music * 100)), oninput: (e: Event) => setVolume('music', Number((e.target as HTMLInputElement).value) / 100) })),
         h('label', { class: 'volume' }, '音效和猫叫', h('input', { type: 'range', min: '0', max: '100', step: '5', value: String(Math.round(audioSettings.sound * 100)), oninput: (e: Event) => setVolume('sound', Number((e.target as HTMLInputElement).value) / 100), onchange: () => meow('short') })),
@@ -1467,12 +1481,13 @@ export class UI {
   openAssets() {
     const A = this.game.assets;
     this.open({ title: '素材替换', render: () => {
+      if (A.preview) return [this.artPreviewControl()];
       const out: Kid[] = [h('p', null, h('button', { class: 'btn block primary', onclick: () => this.openSheetCut() }, '整张切图：一张白底图切成很多件')),
         // 导入素材包：一个 zip 里按 public/assets/ 的文件夹和文件名放好，一次换掉一整套（只存在这台设备里，不进仓库）
         h('div', { class: 'grid2' },
           h('div', { class: 'btn file' }, '导入素材包（zip）', h('input', { type: 'file', accept: '.zip,application/zip', onchange: (e: Event) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) this.importPack(f); } })),
           h('button', { class: 'btn', disabled: !this.packKeys().length, onclick: () => this.clearPack() }, `清空导入的素材包${this.packKeys().length ? `（${this.packKeys().length}）` : ''}`)),
-        this.hint('素材包只存在这台设备里，不进仓库。', 'zip 里的图片按 public/assets/ 下的文件夹和文件名放（和 docs/素材模板.md 一样，外面套几层文件夹都行）。没有的图继续用占位图；清空后整套回到占位图。适合先在手机上试看一整套素材，比如授权不允许放进公开仓库的免费素材。'), h('div', { class: 'grid2' }, h('button', { class: 'btn primary', onclick: () => this.startEdit() }, '调整点击区域'), h('button', { class: 'btn primary', onclick: () => this.startBgEdit() }, '调整背景')),
+        this.hint('素材包只存在这台设备里，不进仓库。', 'zip 里的图片按 public/assets/ 下的文件夹和文件名放。缺少的图片沿用内置素材。想暂时切换到水粉画风，可以在设置里预览，保留已导入的图片。'), h('div', { class: 'grid2' }, h('button', { class: 'btn primary', onclick: () => this.startEdit() }, '调整点击区域'), h('button', { class: 'btn primary', onclick: () => this.startBgEdit() }, '调整背景')),
         h('p', { class: 'soft' }, '调整点击区域：拖动每件物品的位置和大小。调整背景：上传背景长图后，拖地板线和 5 个区域的分界线，宠物和物品会跟着对齐。'),
         h('p', { class: 'soft' }, '给任意一项上传图片，马上就能在游戏里看到。上传的图只存在这个浏览器里；要正式放进游戏，把文件按下面的文件名放到 public/assets/ 文件夹。没有图片的项目用代码画的占位图。')];
       let group = '';
@@ -1763,6 +1778,7 @@ export class UI {
       } }, '下载 PNG')));
       out.push(h('div', { class: 'row' }, h('span', { class: 'soft' }, '或者直接用作默认宠物：'), Object.entries(FUR_COLORS).map(([k, v]) => h('button', { class: 'chip' + (a.color === k ? ' on' : ''), onclick: () => { a.color = k; this.refresh(true); } }, v.name))));
       out.push(h('p', null, h('button', { class: 'btn block', disabled: !ready, onclick: async () => {
+        if (this.game.assets.preview) { this.toast('请先在设置里恢复导入素材，再替换图片'); return; }
         if (a.avatar) await this.game.assets.uploadDataUrl(`avatar.${a.color}`, a.avatar.toDataURL('image/png'), false);
         const saved = await this.game.assets.uploadDataUrl(`pet.${a.color}`, a.out!.sheet.toDataURL('image/png'), false);
         this.toast(saved ? `已换成「${FUR_COLORS[a.color].name}」默认宠物的样子` : '已换上（这个浏览器存不下，刷新后要重来）');

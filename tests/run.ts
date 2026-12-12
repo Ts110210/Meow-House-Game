@@ -1,6 +1,7 @@
 // 规则和存档的自动检查。运行：npm test
+import { readFileSync } from 'node:fs';
 import { ZONES, MOMENTS, VISITORS, QUESTS, NEIGHBORS, SEASON_EVENTS, SEASON_FINDS, CONFIG, DAY, DECOR, DESTS, FUR_COLORS, GEAR, HOUR, MIN, ROOM_THEMES, SKIN_PRICE, SKIN_SIZE, SKINNABLE, SKINS, SOUVENIRS, decodeLook, encodeLook, skinSize } from '../src/config';
-import { SPRITE } from '../src/config';
+import { SPRITE, SEASON_IDS } from '../src/config';
 import { ASSETS } from '../src/assets.config';
 import * as sim from '../src/sim';
 import * as sheetCut from '../src/sheetCut';
@@ -17,6 +18,35 @@ function check(name: string, ok: boolean, detail = '') { console.log(`${ok ? '  
 const blank = (now = T0) => { const s = sim.newState(now); s.pets[0].trait = 'adventurer'; s.decor = []; return s; };
 const near = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) < eps;
 const T0 = new Date(2026, 0, 1, 9, 0, 0).getTime();
+
+console.log('内置水粉素材');
+{
+  // 浏览器会静默回退到占位图，打包前先查漏图、错名和精灵图的行列数。
+  const sizes = new Map<string, [number, number]>();
+  const png = (src: string) => {
+    const b = readFileSync(new URL('../public/assets/' + src, import.meta.url));
+    if (b.toString('hex', 0, 8) !== '89504e470d0a1a0a' || b.toString('ascii', 12, 16) !== 'IHDR') throw Error(src);
+    const size: [number, number] = [b.readUInt32BE(16), b.readUInt32BE(20)];
+    sizes.set(src, size);
+    return size;
+  };
+  for (const src of Object.values(ASSETS.room.zones)) png(src);
+  png(ASSETS.room.top);
+  for (const obj of Object.values(ASSETS.objects)) {
+    if (obj.seasonal) for (const season of SEASON_IDS) png(obj.src.replace('.png', '-' + season + '.png'));
+    else png(obj.src);
+  }
+  for (const obj of Object.values(ASSETS.props)) png(obj.src);
+  for (const kind of new Set(ASSETS.starterDecor.map(d => d.kind))) png(ASSETS.decor[kind]);
+  png(ASSETS.decor.painting);
+  const orange = ASSETS.pets.orange;
+  const [aw, ah] = png(orange.replace('.png', '-avatar.png'));
+  check('橘猫头像是正方形', aw === ah);
+  const [w, h] = png(orange), [w2, h2] = png(orange.replace('.png', '-2.png'));
+  check('橘猫精灵图覆盖整套动作', w === SPRITE.cell * SPRITE.framesPerRow && h === SPRITE.cell * SPRITE.rows.length && w2 === w && h2 === SPRITE.cell * SPRITE.rows2.length);
+  check('饭碗和猫粮叠图尺寸相同', sizes.get(ASSETS.objects.bowl.src)?.join() === sizes.get(ASSETS.props.bowlFood.src)?.join());
+  check('内置贴图没有超出手机纹理上限', [...sizes.values()].every(([x, y]) => x > 0 && y > 0 && x <= 4096 && y <= 4096));
+}
 
 console.log('时间补算');
 {
