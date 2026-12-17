@@ -13,19 +13,26 @@ export interface SpriteSet {
   tex: Texture[][];
   /** 第二张精灵图（爬梯子等），没有就是空的 */
   tex2: Texture[][];
+  pixel?: boolean;
 }
 
 /** sheet2 = 第二张精灵图（没有就不传） */
-export function buildSet(id: string, sheet: HTMLCanvasElement, avatar?: HTMLCanvasElement | null, sheet2?: HTMLCanvasElement | null): SpriteSet {
+export function buildSet(id: string, sheet: HTMLCanvasElement, avatar?: HTMLCanvasElement | null, sheet2?: HTMLCanvasElement | null, pixel = false): SpriteSet {
   const rows = Math.min(SPRITE.rows.length, Math.floor(sheet.height / C));
   const base = Texture.from(sheet);
+  if (pixel) base.source.scaleMode = 'nearest';
   const tex: Texture[][] = [];
   for (let r = 0; r < rows; r++) {
     tex.push(Array.from({ length: N }, (_, f) => new Texture({ source: base.source, frame: new Rectangle(f * C, r * C, C, C) })));
   }
   const tex2: Texture[][] = [];
-  if (sheet2) { const b2 = Texture.from(sheet2); const rows2 = Math.min(SPRITE.rows2.length, Math.floor(sheet2.height / C)); for (let r = 0; r < rows2; r++) tex2.push(Array.from({ length: N }, (_, f) => new Texture({ source: b2.source, frame: new Rectangle(f * C, r * C, C, C) }))); }
-  return { id, sheet, rows, avatar: avatar ?? firstFrame(sheet), tex, tex2 };
+  if (sheet2) {
+    const b2 = Texture.from(sheet2);
+    if (pixel) b2.source.scaleMode = 'nearest';
+    const rows2 = Math.min(SPRITE.rows2.length, Math.floor(sheet2.height / C));
+    for (let r = 0; r < rows2; r++) tex2.push(Array.from({ length: N }, (_, f) => new Texture({ source: b2.source, frame: new Rectangle(f * C, r * C, C, C) })));
+  }
+  return { id, sheet, rows, avatar: avatar ?? firstFrame(sheet), tex, tex2, pixel };
 }
 
 /** 第二张精灵图里某个动作的一帧；没有这张图（或这一行）时返回 null，调用的地方用第一张里的代替动作 */
@@ -74,6 +81,7 @@ export function frameIndex(action: ActionName, t: number) {
 export function drawFrame(ctx: CanvasRenderingContext2D, set: SpriteSet, action: ActionName, frame: number, x: number, y: number, size: number, flip = false) {
   const r = rowFor(set, action);
   ctx.save();
+  if (set.pixel) ctx.imageSmoothingEnabled = false;
   if (flip) { ctx.translate(x + size, y); ctx.scale(-1, 1); ctx.drawImage(set.sheet, (frame % N) * C, r * C, C, C, 0, 0, size, size); }
   else ctx.drawImage(set.sheet, (frame % N) * C, r * C, C, C, x, y, size, size);
   ctx.restore();

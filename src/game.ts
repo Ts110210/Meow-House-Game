@@ -42,6 +42,7 @@ export class Game {
     this.state = loaded ? loaded.state : sim.newState(now);
     this.isNew = !loaded;
     this.loadInfo = loaded ? { from: loaded.from, source: loaded.source } : null;
+    await this.assets.loadAll(this.state.dev.enabled);
     for (const p of this.state.pets) await this.ensureSprite(p.spriteId);
     await this.ensureSprite('npc:tabby'); // 狸花猫
     for (const v of Object.values(VISITORS)) await this.ensureSprite(v.look); // 访客（用捏猫系统画的占位样子）
@@ -85,7 +86,7 @@ export class Game {
       // 第二张精灵图（爬梯子等）：有图片用图片；默认宠物用的是占位图时，第二张也用占位图；第一张是正式图片而第二张没有，就不要第二张（爬梯子用跳跃代替，免得画风不一样）
       const pic2 = this.assets.get(`pet2.${color}`); const known = FUR_COLORS[color] || NPC_COLORS[color] ? color : 'orange';
       const sheet2 = pic2 ? normalizeSheet2(pic2) : r && r.ok ? null : drawDefaultSheet2(known);
-      if (r && r.ok && r.sheet) set = buildSet(spriteId, r.sheet, this.assets.get(`avatar.${color}`), sheet2);
+      if (r && r.ok && r.sheet) set = buildSet(spriteId, r.sheet, this.assets.get(`avatar.${color}`), sheet2, this.assets.isPixel(pic));
       else { const sheet = drawDefaultSheet(known); set = buildSet(spriteId, sheet, drawDefaultAvatar(sheet), sheet2); }
     }
     this.sprites.set(spriteId, set);

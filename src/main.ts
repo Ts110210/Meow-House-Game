@@ -1,5 +1,5 @@
 import './style.css';
-import { AssetStore } from './assets';
+import { AssetStore, ART_THEME_KEY, LEGACY_PREVIEW_KEY } from './assets';
 import { Game } from './game';
 import { loadLayout } from './layout';
 import { cancelReminders, isNative, notifyPermission, restoreFromMirror, scheduleReminders, setupAppEvents } from './platform/native';
@@ -10,13 +10,11 @@ import { initAudio, pauseAudio } from './audio';
 import { bootBackScreen } from './backscreen';
 
 async function boot() {
-  // 安卓 App：浏览器存储里没有存档时，从系统偏好设置里拿回来
-  await restoreFromMirror(['pet-game-save-v1', 'pet-game-save-backup', 'pet-game-layout-v2']);
   loadLayout();
   const assets = new AssetStore();
-  await assets.loadAll();
   const game = new Game(assets);
   await game.init();
+  document.getElementById('stage')!.classList.toggle('pixel', assets.theme === 'pixel');
   let ui: UI | null = null;
   const scene = new Scene(game, assets, {
     onPet: (id) => ui?.openPet(id),
@@ -68,7 +66,9 @@ async function boot() {
 const BACK = location.hash === '#back-screen';
 window.addEventListener('hashchange', () => { if ((location.hash === '#back-screen') !== BACK) location.reload(); });
 
-(BACK ? bootBackScreen() : boot()).catch((err) => {
+// 主屏和背屏都要先恢复存档及本机画风，之后再按开发者开关选择素材。
+restoreFromMirror(['pet-game-save-v1', 'pet-game-save-backup', 'pet-game-layout-v2', ART_THEME_KEY, LEGACY_PREVIEW_KEY])
+  .then(() => BACK ? bootBackScreen() : boot()).catch((err) => {
   console.error(err);
   document.getElementById('ui')!.innerHTML = '<div style="padding:24px;pointer-events:auto">游戏没能启动：' + String(err?.message ?? err) + '</div>';
 });

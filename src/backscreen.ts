@@ -98,7 +98,7 @@ export async function bootBackScreen() {
   const cv = document.createElement('canvas'); cv.width = B.width; cv.height = B.height; cv.style.cssText = 'width:100vw;height:100vh;object-fit:contain;touch-action:manipulation';
   stage.replaceChildren(cv);
   const ctx = cv.getContext('2d')!;
-  const assets = new AssetStore(); await assets.loadAll();
+  const assets = new AssetStore(); await assets.loadAll(!!loadSave()?.state.dev.enabled);
   const sets = new Map<string, SpriteSet>();
   const setFor = async (spriteId: string) => {
     if (sets.has(spriteId)) return;

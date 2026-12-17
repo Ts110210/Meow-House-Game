@@ -4,7 +4,7 @@
 import 'pixi.js/unsafe-eval';
 import { TREASURES } from './config';
 import { Application, Circle, Container, Graphics, Rectangle, Sprite, Text, Texture, type FederatedPointerEvent } from 'pixi.js';
-import { ASSETS, type ObjectDef } from './assets.config';
+import { ASSETS, PIXEL_ART, type ObjectDef } from './assets.config';
 import type { AssetStore } from './assets';
 import { drawWant } from './art/want';
 import { drawObject, drawTop, drawWindowView, drawZone, groundColor, objectAspect, roomPalette, skyFor, type Env } from './art/room';
@@ -248,7 +248,12 @@ export class Scene {
 
   // ---------- 贴图：背景和物品 ----------
 
-  private tex(src: HTMLCanvasElement) { const t = Texture.from(src); this.textures.push(t); return t; }
+  private tex(src: HTMLCanvasElement) {
+    const t = Texture.from(src);
+    if (this.assets.isPixel(src)) t.source.scaleMode = 'nearest';
+    this.textures.push(t);
+    return t;
+  }
 
   private zoneHasImage(i: number) {
     return bg.full || !!this.roomPic(`room.zone.${ZONES[i].id}`) || (!!this.roomPic('room.strip') && i < ASSETS.room.strip.coverZones);
@@ -1223,8 +1228,9 @@ export class Scene {
   private perchSpot(kind: string, slot: number, sc: number): { x: number; y: number; z: number } | null {
     const A = this.anchor(kind), st = STATIONS[kind]?.[slot]; if (!A || !st?.perch) return null;
     if (kind === 'tub') { const rim = A.y - A.h * (1 - (ASSETS.objects.tub.frontFrom ?? 0.2)); return { x: A.x + st.dx * (A.w / 260), y: rim + (0.9 * 256 - 152) * sc, z: A.y + 0.1 }; }
-    const spot = ASSETS.perchOnArt[kind]?.[slot];
-    const [u, v] = spot && this.assets.isBundled(`object.${kind}`, (this.objSprites.get(kind) as any)?.art) ? spot : st.perch;
+    const art = (this.objSprites.get(kind) as any)?.art;
+    const spot = (this.assets.isPixel(art) ? PIXEL_ART : ASSETS).perchOnArt[kind]?.[slot];
+    const [u, v] = spot && this.assets.isBundled(`object.${kind}`, art) ? spot : st.perch;
     return { x: A.x + u * A.w, y: A.y - v * A.h, z: st.inside ? A.y + 0.1 : A.y + 0.3 + slot * 0.01 };
   }
 
@@ -2093,7 +2099,11 @@ export class Scene {
     });
 
     this.updateGuest(dt); this.watchMoments(); this.updateDishes(); this.updateBowl(dt); this.updateWants();
-    if (!this.decorChecked && this.objSprites.size && this.now > 1500 && !this.editMode) { this.decorChecked = true; this.tidyDecor(); }
+    // 预览的图宽可能与本机导入的不同，不能因此收起玩家摆好的装饰。
+    if (!this.decorChecked && this.objSprites.size && this.now > 1500 && !this.editMode) {
+      this.decorChecked = true;
+      if (!this.assets.preview) this.tidyDecor();
+    }
     for (const [kind, front] of this.fronts) front.visible = inUse.has(kind);
     this.rollAutoBall(dt);
 

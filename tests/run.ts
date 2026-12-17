@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { ZONES, MOMENTS, VISITORS, QUESTS, NEIGHBORS, SEASON_EVENTS, SEASON_FINDS, CONFIG, DAY, DECOR, DESTS, FUR_COLORS, GEAR, HOUR, MIN, ROOM_THEMES, SKIN_PRICE, SKIN_SIZE, SKINNABLE, SKINS, SOUVENIRS, decodeLook, encodeLook, skinSize } from '../src/config';
 import { SPRITE, SEASON_IDS } from '../src/config';
-import { ASSETS } from '../src/assets.config';
+import { ASSETS, PIXEL_ART, resolveArtTheme } from '../src/assets.config';
 import * as sim from '../src/sim';
 import * as sheetCut from '../src/sheetCut';
 import { rowLift } from '../src/assembleLift';
@@ -45,6 +45,28 @@ console.log('内置水粉素材');
   const [w, h] = png(orange), [w2, h2] = png(orange.replace('.png', '-2.png'));
   check('橘猫精灵图覆盖整套动作', w === SPRITE.cell * SPRITE.framesPerRow && h === SPRITE.cell * SPRITE.rows.length && w2 === w && h2 === SPRITE.cell * SPRITE.rows2.length);
   check('饭碗和猫粮叠图尺寸相同', sizes.get(ASSETS.objects.bowl.src)?.join() === sizes.get(ASSETS.props.bowlFood.src)?.join());
+
+  console.log('作者调试画风');
+  check('无设置、未知选项沿用本机素材', resolveArtTheme(true, null, null) === 'auto' && resolveArtTheme(true, 'bad', '1') === 'auto');
+  check('旧版预览保留水粉，手动恢复后不再读取旧开关', resolveArtTheme(false, null, '1') === 'gouache'
+    && resolveArtTheme(true, 'auto', '1') === 'auto' && resolveArtTheme(true, null, '0') === 'auto');
+  for (const id of ['pixel', 'gouache']) {
+    check('只有开发者模式应用 ' + id, resolveArtTheme(true, id, '1') === id && resolveArtTheme(false, id, null) === 'auto');
+  }
+  check('画风独立于商店的房间和皮肤', [...ROOM_THEMES, ...SKINS].every(t => !['pixel', 'gouache'].includes(t.id)));
+  const expected = [ASSETS.room.zones.living, ASSETS.room.zones.kitchen,
+    ...Object.values(ASSETS.objects).filter(o => o.zone === 'living' || o.zone === 'kitchen').map(o => o.src),
+    ...Object.values(ASSETS.props).map(o => o.src),
+    ...ASSETS.starterDecor.filter(d => d.zone === 'living' || d.zone === 'kitchen').map(d => ASSETS.decor[d.kind]),
+    orange, orange.replace('.png', '-2.png'), orange.replace('.png', '-avatar.png')];
+  check('像素主题覆盖客厅、厨房、喂食和橘猫', expected.every(src => PIXEL_ART.files.has(src)));
+  for (const src of PIXEL_ART.files) {
+    const orig = sizes.get(src);
+    const [pw, ph] = png(PIXEL_ART.base + src);
+    check('像素素材保留布局比例 ' + src, !!orig && Math.abs((pw * orig[1]) / (ph * orig[0]) - 1) < 0.01);
+    if (src.startsWith('room/') || src.startsWith('pets/')) check('场景或动作格尺寸一致 ' + src, !!orig && pw === orig[0] && ph === orig[1]);
+  }
+  check('像素饭碗和粮食叠图对齐', sizes.get(PIXEL_ART.base + ASSETS.objects.bowl.src)?.join() === sizes.get(PIXEL_ART.base + ASSETS.props.bowlFood.src)?.join());
   check('内置贴图没有超出手机纹理上限', [...sizes.values()].every(([x, y]) => x > 0 && y > 0 && x <= 4096 && y <= 4096));
 }
 

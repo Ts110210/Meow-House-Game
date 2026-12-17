@@ -10,7 +10,8 @@ import * as sim from './sim';
 import { audioSettings, meow, setVolume, sfx } from './audio';
 import { drawBackScreen, takeBackTaps } from './backscreen';
 import { BACK_MODES } from './backscreenModes';
-import { ASSETS } from './assets.config';
+import { ASSETS, PIXEL_ART, type ArtTheme } from './assets.config';
+import { ART_THEME_KEY, selectedTheme } from './assets';
 import { phaseName } from './light';
 import { renderMoment } from './art/moment';
 import { exportLayout, isChanged, resetBackground, resetObjects, saveLayout } from './layout';
@@ -1201,7 +1202,15 @@ export class UI {
           btn('鱼塘', () => this.openPond()), btn('邻居', () => this.openNeighbors()), btn('季节活动', () => this.openSeasonEvent())),
         h('p', { style: 'margin-top:18px' }, btn('⚙ 设置', () => this.openSettings(), 'block')),
         h('div', { class: 'ver', onclick: () => {
-          if (++this.verTaps >= 5) { this.verTaps = 0; s.dev.enabled = !s.dev.enabled; this.game.changed(); this.toast(s.dev.enabled ? '开发者模式已打开' : '开发者模式已关闭'); }
+          if (++this.verTaps >= 5) {
+            this.verTaps = 0;
+            s.dev.enabled = !s.dev.enabled;
+            if (selectedTheme(s.dev.enabled) !== this.game.assets.theme) {
+              if (!this.reloadArt()) s.dev.enabled = !s.dev.enabled;
+              return;
+            }
+            this.game.changed(); this.toast(s.dev.enabled ? '开发者模式已打开' : '开发者模式已关闭');
+          }
         } }, `喵屋 Meow House ${CONFIG.version}`)];
     } });
   }
@@ -1241,17 +1250,38 @@ export class UI {
     } });
   }
 
+  /** 保留镜头，先存档成功再切换。画风记在设备上，不写进导出的游戏进度。 */
+  private reloadArt(theme?: ArtTheme) {
+    const g = this.game;
+    if (theme && theme !== 'auto' && !g.state.dev.enabled) return false;
+    g.state.lastView = this.scene.currentView();
+    g.save();
+    if (!g.saveOk) { this.toast('存档未成功，暂时无法重载'); return false; }
+    if (theme && !kv.set(ART_THEME_KEY, theme)) { this.toast('设备无法保存画风设置'); return false; }
+    window.location.reload();
+    return true;
+  }
+
   private artPreviewControl() {
-    const assets = this.game.assets;
-    if (!assets.preview && !assets.hasUploads) return null;
-    return h('div', { class: 'card' },
-      h('button', { class: 'btn block', onclick: () => {
-        this.game.save();
-        if (!this.game.saveOk) { this.toast('存档未成功，暂时无法重载'); return; }
-        if (!assets.togglePreview()) { this.toast('设备无法保存画风设置'); return; }
-        window.location.reload();
-      } }, assets.preview ? '恢复导入素材' : '预览水粉画风'),
-      h('p', { class: 'soft' }, assets.preview ? '正在预览内置水粉。恢复导入素材后可继续替换图片。' : '保存进度后重新加载，暂时隐藏本机导入的图片。可以随时切回来。'));
+    const { assets, state } = this.game;
+    // build-90 开着水粉预览的用户即使没开开发者模式也能退回原图。
+    if (!state.dev.enabled) return assets.preview
+      ? h('button', { class: 'btn block', onclick: () => this.reloadArt('auto') }, '恢复导入素材') : null;
+    const option = (id: ArtTheme, label: string) => {
+      const active = assets.theme === id;
+      const path = ASSETS.base + (id === 'pixel' ? PIXEL_ART.base : '');
+      return h('button', { class: 'art-option', 'aria-label': label, 'aria-pressed': String(active), disabled: active, onclick: () => this.reloadArt(id) },
+        id === 'auto' ? null : h('span', { class: 'art-sample', style: `background-image:url("${path}${ASSETS.room.zones.living}")` },
+          h('img', { alt: '', src: path + ASSETS.objects.sofa.src }),
+          h('img', { alt: '', src: path + ASSETS.pets.orange.replace('.png', '-avatar.png') })),
+        h('span', null, label));
+    };
+    return h('div', { class: 'art-picker' },
+      h('h3', null, '画风主题 · 作者调试'),
+      h('div', { class: 'grid2' }, option('gouache', '水粉主题'), option('pixel', '高密度像素')),
+      option('auto', '默认素材'),
+      h('p', { class: 'soft' }, '像素试做包含客厅、厨房和橘猫。推荐暖木小屋搭配原木家具。'),
+      h('p', { class: 'soft' }, '切换时自动存档并重载。选「默认素材」恢复导入图片，未导入时显示水粉。'));
   }
 
   /** 设置：声音、界面大小、提醒、季节、光影、背屏预览、开发者面板、清空存档 */
@@ -1260,7 +1290,7 @@ export class UI {
     this.open({ title: '设置', render: () => {
       const s = this.game.state;
       return [
-        this.artPreviewControl(),
+        s.dev.enabled ? null : this.artPreviewControl(),
         h('h3', null, '声音'),
         h('label', { class: 'volume' }, '音乐', h('input', { type: 'range', min: '0', max: '100', step: '5', value: String(Math.round(audioSettings.music * 100)), oninput: (e: Event) => setVolume('music', Number((e.target as HTMLInputElement).value) / 100) })),
         h('label', { class: 'volume' }, '音效和猫叫', h('input', { type: 'range', min: '0', max: '100', step: '5', value: String(Math.round(audioSettings.sound * 100)), oninput: (e: Event) => setVolume('sound', Number((e.target as HTMLInputElement).value) / 100), onchange: () => meow('short') })),
@@ -1286,6 +1316,7 @@ export class UI {
         h('p', { style: 'margin-top:20px' }, h('button', { class: 'btn block danger', onclick: async () => {
           if (!this.resetArmed) { this.resetArmed = true; this.refresh(true); return; }
           await this.game.reset(); this.cardCache.clear(); this.close(); this.toast('存档已经清空，重新开始');
+          if (this.game.saveOk && selectedTheme(this.game.state.dev.enabled) !== this.game.assets.theme) window.location.reload();
         } }, this.resetArmed ? '再点一次，确认清空全部存档' : '清空存档，重新开始'))];
     } });
   }
@@ -1481,13 +1512,13 @@ export class UI {
   openAssets() {
     const A = this.game.assets;
     this.open({ title: '素材替换', render: () => {
-      if (A.preview) return [this.artPreviewControl()];
+      if (A.preview) return [h('p', null, '切回「默认素材」后即可导入或替换图片。'), this.artPreviewControl()];
       const out: Kid[] = [h('p', null, h('button', { class: 'btn block primary', onclick: () => this.openSheetCut() }, '整张切图：一张白底图切成很多件')),
         // 导入素材包：一个 zip 里按 public/assets/ 的文件夹和文件名放好，一次换掉一整套（只存在这台设备里，不进仓库）
         h('div', { class: 'grid2' },
           h('div', { class: 'btn file' }, '导入素材包（zip）', h('input', { type: 'file', accept: '.zip,application/zip', onchange: (e: Event) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) this.importPack(f); } })),
           h('button', { class: 'btn', disabled: !this.packKeys().length, onclick: () => this.clearPack() }, `清空导入的素材包${this.packKeys().length ? `（${this.packKeys().length}）` : ''}`)),
-        this.hint('素材包只存在这台设备里，不进仓库。', 'zip 里的图片按 public/assets/ 下的文件夹和文件名放。缺少的图片沿用内置素材。想暂时切换到水粉画风，可以在设置里预览，保留已导入的图片。'), h('div', { class: 'grid2' }, h('button', { class: 'btn primary', onclick: () => this.startEdit() }, '调整点击区域'), h('button', { class: 'btn primary', onclick: () => this.startBgEdit() }, '调整背景')),
+        this.hint('素材包只存在这台设备里，不进仓库。', 'zip 里的图片按 public/assets/ 下的文件夹和文件名放。缺少的图片沿用内置素材。可以在开发者面板切换画风，保留已导入的图片。'), h('div', { class: 'grid2' }, h('button', { class: 'btn primary', onclick: () => this.startEdit() }, '调整点击区域'), h('button', { class: 'btn primary', onclick: () => this.startBgEdit() }, '调整背景')),
         h('p', { class: 'soft' }, '调整点击区域：拖动每件物品的位置和大小。调整背景：上传背景长图后，拖地板线和 5 个区域的分界线，宠物和物品会跟着对齐。'),
         h('p', { class: 'soft' }, '给任意一项上传图片，马上就能在游戏里看到。上传的图只存在这个浏览器里；要正式放进游戏，把文件按下面的文件名放到 public/assets/ 文件夹。没有图片的项目用代码画的占位图。')];
       let group = '';
@@ -1778,7 +1809,7 @@ export class UI {
       } }, '下载 PNG')));
       out.push(h('div', { class: 'row' }, h('span', { class: 'soft' }, '或者直接用作默认宠物：'), Object.entries(FUR_COLORS).map(([k, v]) => h('button', { class: 'chip' + (a.color === k ? ' on' : ''), onclick: () => { a.color = k; this.refresh(true); } }, v.name))));
       out.push(h('p', null, h('button', { class: 'btn block', disabled: !ready, onclick: async () => {
-        if (this.game.assets.preview) { this.toast('请先在设置里恢复导入素材，再替换图片'); return; }
+        if (this.game.assets.preview) { this.toast('请先在开发者面板切回「默认素材」'); return; }
         if (a.avatar) await this.game.assets.uploadDataUrl(`avatar.${a.color}`, a.avatar.toDataURL('image/png'), false);
         const saved = await this.game.assets.uploadDataUrl(`pet.${a.color}`, a.out!.sheet.toDataURL('image/png'), false);
         this.toast(saved ? `已换成「${FUR_COLORS[a.color].name}」默认宠物的样子` : '已换上（这个浏览器存不下，刷新后要重来）');
@@ -1859,6 +1890,7 @@ export class UI {
       const savedEl = h('span'); this.live.push(() => { savedEl.textContent = g.lastSavedAt ? `${Math.max(0, Math.round((Date.now() - g.lastSavedAt) / 1000))} 秒前` : '还没有'; });
       const doImport = async (text: string) => {
         const r = await g.importText(text);
+        if (r.ok && g.saveOk && selectedTheme(g.state.dev.enabled) !== g.assets.theme) { window.location.reload(); return; }
         if (r.ok) { this.cardCache.clear(); this.stripSig = ''; this.close(); this.toast(r.from < g.saveVersion ? `导入成功（旧存档 v${r.from} 已自动升级）` : '导入成功'); }
         else this.toast('导入失败：' + r.reason);
       };
@@ -1901,7 +1933,8 @@ export class UI {
       const s = this.game.state; const d = s.dev; const D = CONFIG.dev;
       const seg = (opts: number[], cur: number, set: (v: number) => void, fmt = (v: number) => `×${v}`) => h('div', { class: 'seg' }, opts.map((v) => h('button', { class: 'chip' + (cur === v ? ' on' : ''), onclick: () => { set(v); this.game.changed(); } }, fmt(v))));
       const clockEl = h('span'); this.live.push(() => { clockEl.textContent = new Date(s.clock).toLocaleString('zh-CN', { hour12: false }); });
-      return [h('div', { class: 'grid2' }, h('button', { class: 'btn primary', onclick: () => this.openAssets() }, '素材替换'), h('button', { class: 'btn primary', onclick: () => this.openAssembler('tool') }, '精灵图拼装'),
+      return [this.artPreviewControl(),
+        h('div', { class: 'grid2' }, h('button', { class: 'btn primary', onclick: () => this.openAssets() }, '素材替换'), h('button', { class: 'btn primary', onclick: () => this.openAssembler('tool') }, '精灵图拼装'),
         h('button', { class: 'btn', onclick: () => this.openSaves() }, '存档：导出 / 导入'), h('button', { class: 'btn', onclick: () => this.openSim() }, '数值模拟')),
         h('p', { class: 'soft' }, '游戏里的时间：', clockEl),
         h('h3', null, '时间倍速（出门、鱼塘、状态下降、成长都会一起变快）'), seg(D.speedOptions, d.speed, (v) => { d.speed = v; }),

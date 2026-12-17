@@ -1,5 +1,5 @@
-// 素材加载器。每个素材位按这个顺序找图：页面里上传的 → public/assets/ 里的文件 → 没有（用代码画的占位图）。
-import { ASSETS } from './assets.config';
+// 默认优先本机导入，作者预览优先所选主题。缺图依次回退到内置水粉、程序绘制。
+import { ASSETS, PIXEL_ART, resolveArtTheme, type ArtTheme } from './assets.config';
 import { DESTS, FUR_COLORS, SEASON_NAMES, ZONES, DECOR, SKINS, ROOM_THEMES, DEFAULT_ROOM, DEFAULT_SKIN } from './config';
 import { blobs, kv } from './platform/storage';
 import { fileToDataUrl, knockOutWhite, loadImage } from './sprites';
@@ -7,11 +7,17 @@ import { fileToDataUrl, knockOutWhite, loadImage } from './sprites';
 export type Pic = HTMLCanvasElement;
 export interface Slot { key: string; group: string; name: string; src: string; hint: string; kind: 'room' | 'object' | 'pet' | 'postcard' | 'avatar' }
 
+export const ART_THEME_KEY = 'meow-art-theme';
+export const LEGACY_PREVIEW_KEY = 'meow-gouache-preview';
+export function selectedTheme(dev: boolean) {
+  return resolveArtTheme(dev, kv.get(ART_THEME_KEY), kv.get(LEGACY_PREVIEW_KEY));
+}
+
 export class AssetStore {
-  /** 只跳过本机导入的素材，不清除文件，也不影响自定义宠物和存档。 */
-  readonly preview = kv.get('meow-gouache-preview') === '1';
-  get hasUploads() { return [...this.from.values()].includes('upload'); }
-  togglePreview() { return kv.set('meow-gouache-preview', this.preview ? '0' : '1'); }
+  theme: ArtTheme = 'auto';
+  get preview() { return this.theme !== 'auto'; }
+  private pixelArt = new WeakSet<Pic>();
+  isPixel(pic?: Pic) { return !!pic && this.pixelArt.has(pic); }
   private pics = new Map<string, Pic>();
   private from = new Map<string, 'file' | 'upload'>();
   private listeners = new Set<(key: string) => void>();
@@ -91,13 +97,22 @@ export class AssetStore {
         return;
       }
     } catch { /* 读不出来就继续找文件 */ }
-    try {
-      const img = await loadImage(ASSETS.base + slot.src);
-      this.pics.set(slot.key, this.toCanvas(img, slot, this.defaultRemoveWhite(slot))); this.from.set(slot.key, 'file');
-    } catch { /* 没有这个文件：用代码画的占位图 */ }
+    const paths = this.theme === 'pixel' && PIXEL_ART.files.has(slot.src) ? [PIXEL_ART.base, ''] : [''];
+    for (const prefix of paths) {
+      try {
+        const img = await loadImage(ASSETS.base + prefix + slot.src);
+        const pic = this.toCanvas(img, slot, !prefix && this.defaultRemoveWhite(slot));
+        if (prefix) this.pixelArt.add(pic);
+        this.pics.set(slot.key, pic); this.from.set(slot.key, 'file');
+        return;
+      } catch { /* 单张图片损坏或缺失时，继续尝试默认图，最后用程序画。 */ }
+    }
   }
 
-  async loadAll() { await Promise.all(this.slots().map((s) => this.loadSlot(s))); }
+  async loadAll(dev: boolean) {
+    this.theme = selectedTheme(dev);
+    await Promise.all(this.slots().map((s) => this.loadSlot(s)));
+  }
 
   /** 在页面里上传一张图来预览（存在这个浏览器里） */
   async upload(key: string, file: File, removeWhite: boolean): Promise<boolean> {

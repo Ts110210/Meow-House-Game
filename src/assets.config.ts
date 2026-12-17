@@ -7,6 +7,32 @@
 // ============================================================
 import type { ZoneId } from './config';
 
+/** 作者调试用的画风，不是可以买的房间或家具皮肤。水粉保留 build-90 的原路径。 */
+export type ArtTheme = 'auto' | 'gouache' | 'pixel';
+export const PIXEL_ART = {
+  base: 'themes/pixel/',
+  files: new Set([
+    'room/living.png', 'room/kitchen.png',
+    'objects/sofa.png', 'objects/cattree.png', 'objects/scratcher.png', 'objects/ball.png',
+    'objects/kitchenShelf.png', 'objects/kitchenWindow.png', 'objects/counter.png', 'objects/feeder.png',
+    'objects/bowl.png', 'props/bowl-food.png',
+    'props/can.png', 'props/can-empty.png', 'props/feast.png', 'props/feast-empty.png',
+    'decor/triopic.png', 'decor/bigrug.png', 'decor/mat.png',
+    'pets/orange.png', 'pets/orange-2.png', 'pets/orange-avatar.png',
+  ]),
+  perchOnArt: {
+    sofa: [[-0.12, 0.45], [0.19, 0.45]],
+    cattree: [[-0.09, 0.88], [0.19, 0.58], [-0.23, 0.34]],
+    counter: [[0.08, 0.61]],
+  } as Record<string, [number, number][]>,
+};
+
+/** 旧版预览允许从普通设置退出。新主题只在开发者模式下生效。 */
+export function resolveArtTheme(dev: boolean, choice: string | null, legacy: string | null): ArtTheme {
+  if (choice === null && legacy === '1') return 'gouache';
+  return dev && (choice === 'gouache' || choice === 'pixel') ? choice : 'auto';
+}
+
 export interface ObjectDef {
   /** 图片路径（相对 public/assets/） */
   src: string;
