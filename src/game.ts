@@ -1,6 +1,7 @@
 // 把存档、规则、精灵图串在一起。画面（scene）和界面（ui）都只和它打交道。
 import { CONFIG, DAY, FUR_COLORS, NPC_COLORS, VISITORS, NEIGHBORS } from './config';
 import { drawDefaultAvatar, drawDefaultSheet, drawDefaultSheet2 } from './art/defaultPet';
+import { pixelCat } from './art/pixelCat';
 import { blobs } from './platform/storage';
 import { notifyNow } from './platform/notify';
 import * as sim from './sim';
@@ -45,7 +46,7 @@ export class Game {
     await this.assets.loadAll(this.state.dev.enabled);
     for (const p of this.state.pets) await this.ensureSprite(p.spriteId);
     await this.ensureSprite('npc:tabby'); // 狸花猫
-    for (const v of Object.values(VISITORS)) await this.ensureSprite(v.look); // 访客（用捏猫系统画的占位样子）
+    for (const v of Object.values(VISITORS)) await this.ensureSprite(v.look); // 访客
     for (const n of Object.values(NEIGHBORS)) await this.ensureSprite(n.look); // 邻居猫
     await this.loadPetAvatars();
     if (loaded) {
@@ -62,6 +63,11 @@ export class Game {
   async ensureSprite(spriteId: string): Promise<SpriteSet> {
     const had = this.sprites.get(spriteId);
     if (had) return had;
+    if (spriteId === 'npc:tabby' && this.assets.theme === 'pixel') {
+      const tabby = await this.ensureSprite(VISITORS.tabby.look);
+      this.sprites.set(spriteId, tabby);
+      return tabby;
+    }
     let set: SpriteSet | null = null;
     if (spriteId.startsWith('custom:')) {
       try {
@@ -76,6 +82,11 @@ export class Game {
           set = buildSet(spriteId, cv, av);
         }
       } catch { set = null; }
+    }
+    const pixel = !set && pixelCat(this.assets, spriteId, 'main');
+    if (pixel) {
+      const avatar = spriteId.startsWith('default:') ? this.assets.get('avatar.' + spriteId.slice(8)) : null;
+      set = buildSet(spriteId, pixel, avatar, pixelCat(this.assets, spriteId, 'climb'), true);
     }
     if (!set && spriteId.startsWith('look:')) { const sheet = drawDefaultSheet(spriteId); set = buildSet(spriteId, sheet, drawDefaultAvatar(sheet), drawDefaultSheet2(spriteId)); }
     if (!set) {

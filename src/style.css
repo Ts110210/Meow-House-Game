@@ -78,6 +78,11 @@ p { margin: 6px 0; } .soft { color: var(--ink-soft); font-size: 13px; } .center 
 .item { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .item:last-child { border-bottom: 0; }
 .item .ico { font-size: 26px; width: 36px; text-align: center; flex: none; }
+canvas.pixel-icon { width: 1.28em; height: 1.28em; vertical-align: -.28em; image-rendering: pixelated; flex: none; background: transparent; border-radius: 0; pointer-events: none; }
+.ico .pixel-icon, .big .pixel-icon { width: 32px; height: 32px; vertical-align: middle; }
+.btn.menu-art { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 7px 2px; }
+.menu-art .pixel-icon { width: 32px; height: 32px; }
+.hearts .pixel-icon { width: 1em; height: 1em; vertical-align: -.1em; }
 .item .txt { flex: 1; min-width: 0; } .item .txt b { display: block; }
 .banner { background: #f6e3d6; border-radius: 12px; padding: 10px 12px; margin: 8px 0; font-size: 14px; }
 .banner.grey { background: #e9e6e1; }

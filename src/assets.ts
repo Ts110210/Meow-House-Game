@@ -3,6 +3,7 @@ import { ASSETS, PIXEL_ART, resolveArtTheme, type ArtTheme } from './assets.conf
 import { DESTS, FUR_COLORS, SEASON_NAMES, ZONES, DECOR, SKINS, ROOM_THEMES, DEFAULT_ROOM, DEFAULT_SKIN } from './config';
 import { blobs, kv } from './platform/storage';
 import { fileToDataUrl, knockOutWhite, loadImage } from './sprites';
+import { loadPixelIcons } from './art/icons';
 
 export type Pic = HTMLCanvasElement;
 export interface Slot { key: string; group: string; name: string; src: string; hint: string; kind: 'room' | 'object' | 'pet' | 'postcard' | 'avatar' }
@@ -142,6 +143,9 @@ export class AssetStore {
 
   async loadAll(dev: boolean) {
     this.theme = selectedTheme(dev);
+    if (this.theme === 'pixel') {
+      try { await loadPixelIcons(); } catch (error) { console.warn('像素图标读取失败，使用原图标', error); }
+    }
     this.colorVariants.clear();
     const slots = this.slots();
     await Promise.all(slots.filter(s => s.kind !== 'pet').map(s => this.loadSlot(s)));

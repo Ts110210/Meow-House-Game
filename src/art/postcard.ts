@@ -1,6 +1,7 @@
 // 明信片 = 地点背景 + 程序把宠物的一帧贴上去（结伴时贴两只）。
-// 现在的背景是代码画的占位图；正式素材到位后，把 drawBackground 换成读图片即可。
-import { DESTS, type DestDef, CONFIG, type DayTime, type Season } from '../config';
+// 优先使用地点实图。没有图片时，保留下面的手绘背景作为回退。
+import { DESTS, TOOLS, type DestDef, CONFIG, type DayTime, type Season } from '../config';
+import { pixelIcon } from './icons';
 import { drawFrame, type SpriteSet } from '../sprites';
 import { pencilOver } from './sketch';
 
@@ -137,6 +138,54 @@ function drawProp(ctx: CanvasRenderingContext2D, tool: string, layer: 'back' | '
   ctx.restore();
 }
 
+/** 用猫的原始格子坐标布置装备，泳圈分为水面和身前两层。 */
+function pixelProp(ctx: CanvasRenderingContext2D, tool: string, layer: 'back' | 'front', x: number, y: number, size: number, flip: boolean, upright: boolean, water: boolean, groupSpan: number) {
+  const img = pixelIcon(TOOLS.find(t => t.id === tool)?.icon ?? '');
+  if (!img) { drawProp(ctx, tool, layer, x, y, size, flip, upright); return; }
+  const k = size / 256;
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  // 行李贴着脚边摆，靠近画框时换到另一边。
+  const beside = (w: number, right: boolean) => {
+    const l = 52 - w, r = 204 + groupSpan / k;
+    if (x + l * k < 6) return r;
+    if (x + (r + w) * k > CARD_W - 6) return l;
+    return !groupSpan && right ? r : l;
+  };
+  if (tool === 'tent' && layer === 'back') {
+    const left = beside(208, flip);
+    const at = left + (left < 0 ? 40 : -40);
+    ctx.drawImage(img, Math.min((CARD_W - x) / k - 208, Math.max(-x / k, at)), 12, 208, 208);
+  } else if (tool === 'umbrella' && layer === 'back') {
+    ctx.drawImage(img, 0, -90, 256, 244);
+  } else if (tool === 'float' && water) {
+    // 只切泳圈本身。前沿压住猫身的裁切线，后沿和水纹从两侧露出。
+    const half = img.height / 2;
+    const front = layer === 'front';
+    ctx.drawImage(img, 0, front ? half : 0, img.width, half, 8, front ? 178 : 126, 240, 52);
+    if (front) {
+      ctx.fillStyle = '#fff9d9';
+      for (const [x0, y0, w] of [[-8, 192, 36], [8, 202, 52], [64, 212, 60], [160, 209, 64], [218, 198, 38]]) ctx.fillRect(x0, y0, w, 4);
+    }
+  } else if (layer === 'front') {
+    if (tool === 'camera' && upright) {
+      if (flip) { ctx.translate(256, 0); ctx.scale(-1, 1); }
+      ctx.fillStyle = '#512e39';
+      for (let i = 0; i < 5; i++) {
+        ctx.fillRect(135 + i * 4, 151 + i * 5, 6, 6); ctx.fillRect(193 - i * 4, 151 + i * 5, 6, 6);
+      }
+      ctx.drawImage(img, 132, 150, 68, 68);
+    } else if (tool === 'boots') {
+      const left = beside(92, !flip);
+      ctx.drawImage(img, left + 28, 164, 64, 64);
+      ctx.drawImage(img, left, 174, 64, 64);
+    } else if (tool === 'camera' || tool === 'float') {
+      const w = tool === 'float' ? 108 : 66;
+      ctx.drawImage(img, beside(w, !flip), 236 - w, w, w);
+    }
+  }
+  ctx.restore();
+}
+
 export interface CardInfo { id: string; destId: string; seed?: number; tool?: string | null; season?: Season; time?: DayTime }
 
 /** 按季节和时段给整张明信片调色：春偏粉、夏明亮、秋暖橙、冬冷蓝；傍晚偏暖偏暗，夜晚压暗加星星。数值在 CONFIG.cardTint。 */
@@ -170,11 +219,12 @@ export function layoutCard(card: CardInfo, count: number) {
 }
 
 /** 画一张明信片。sets = 出门的宠物的精灵图（1 只或 2 只）。showSpots = 把所有落脚点标出来（开发者用）。 */
-export function renderPostcard(card: CardInfo, sets: (SpriteSet | undefined)[], background?: HTMLCanvasElement, showSpots = false): HTMLCanvasElement {
+export function renderPostcard(card: CardInfo, sets: (SpriteSet | undefined)[], background?: HTMLCanvasElement, showSpots = false, pixel = sets.some(set => set?.pixel)): HTMLCanvasElement {
   const list = sets.filter((s): s is SpriteSet => !!s);
   const { dest, spot, pets } = layoutCard(card, list.length);
   const cv = document.createElement('canvas'); cv.width = CARD_W; cv.height = CARD_H;
   const ctx = cv.getContext('2d')!;
+  ctx.imageSmoothingEnabled = !pixel;
   if (background) {
     // 有正式的背景图：按 3:2 居中裁切铺满
     const k = Math.max(CARD_W / background.width, CARD_H / background.height); const w = background.width * k, h = background.height * k;
@@ -185,21 +235,27 @@ export function renderPostcard(card: CardInfo, sets: (SpriteSet | undefined)[], 
   list.forEach((set, i) => {
     const { pose, frame, flip } = pets[i];
     const x = x0 + i * step - size / 2, y = spot.y - size * 0.9;
-    const tool = i === 0 ? card.tool ?? null : null; const upright = pose !== 'sleep' && pose !== 'lick';
+    const tool = i === 0 || (pixel && spot.water) ? card.tool ?? null : null; const upright = pose !== 'sleep' && pose !== 'lick';
+    const prop = (layer: 'front' | 'back') => {
+      if (!tool) return;
+      if (pixel) pixelProp(ctx, tool, layer, x, y, size, flip, upright, !!spot.water, step * (list.length - 1));
+      else drawProp(ctx, tool, layer, x, y, size, flip, upright);
+    };
     if (spot.water) {
       // 泡在水里：只露出上半身，水面画一圈波纹
-      if (tool) drawProp(ctx, tool, 'back', x, y, size, flip, upright);
+      prop('back');
       ctx.save(); ctx.beginPath(); ctx.rect(x - size, y - size, size * 3, size * 1.72); ctx.clip(); drawFrame(ctx, set, pose, frame, x, y, size, flip); ctx.restore();
-      if (tool) drawProp(ctx, tool, 'front', x, y, size, flip, upright);
+      prop('front');
+      if (pixel && pixelIcon('🛟')) return;
       ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 2.5;
       for (const k of [0.5, 0.66]) { ctx.beginPath(); ctx.ellipse(x + size / 2, y + size * 0.76, size * k, size * k * 0.16, 0, 0.1 * Math.PI, 0.9 * Math.PI); ctx.stroke(); }
       return;
     }
     ctx.beginPath(); ctx.ellipse(x + size / 2, y + size * 0.9, size * 0.3, size * 0.06, 0, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(60,50,40,0.18)'; ctx.fill();
-    if (tool) drawProp(ctx, tool, 'back', x, y, size, flip, upright);
+    prop('back');
     drawFrame(ctx, set, pose, frame, x, y, size, flip);
-    if (tool) drawProp(ctx, tool, 'front', x, y, size, flip, upright);
+    prop('front');
   });
   tintCard(ctx, card);
   if (showSpots) for (const s of CARD_SPOTS[dest.type] ?? []) {

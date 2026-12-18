@@ -640,7 +640,7 @@ export const DESTS: DestDef[] = [
 
 export interface SouvenirDef { name: string; icon: string; rare: boolean; desc: string }
 
-/** 纪念品：每个地方两件，一件普通一件稀有，不会重复获得。icon 现在是占位的表情符号。 */
+/** 纪念品：每个地方两件，一件普通一件稀有，不会重复获得。像素图集优先按编号取图，icon 用于缺图回退。 */
 export const SOUVENIRS: Record<string, SouvenirDef> = {
   merlion: { name: '鱼尾狮摆件', icon: '🦁', rare: false, desc: '巴掌大的鱼尾狮，据说对着它许愿会有好天气。' },
   kaya: { name: '咖椰酱', icon: '🍯', rare: true, desc: '椰奶和斑斓叶熬的酱，抹在烤面包上是新加坡的早晨。' },
@@ -802,7 +802,7 @@ export type Sex = 'm' | 'f';
 export const SEXES: Record<Sex, { name: string; icon: string }> = { m: { name: '公猫', icon: '♂' }, f: { name: '母猫', icon: '♀' } };
 export const SEX_IDS = Object.keys(SEXES) as Sex[];
 
-/** 访客。look = 用捏猫系统画的占位样子（以后可以换成图片） */
+/** 访客。look 指定像素猫和捏猫预览共用的外观 */
 export type VisitorWho = 'tabby' | 'neighbor' | 'courier';
 /** sex、size = 公母和大小（按最初设计算，和家里成年猫的范围一样） */
 export const VISITORS: Record<VisitorWho, { name: string; look: string; hello: string; sex: Sex; size: number }> = {
@@ -812,7 +812,7 @@ export const VISITORS: Record<VisitorWho, { name: string; look: string; hello: s
 };
 
 /** 住在附近的三只邻居猫。会自己来串门，和家里的宠物玩一会儿、蹭口饭再走；熟了之后宠物也可以去它家回访。
- *  look = 用捏猫系统画的占位样子；notes = 它留下的脚印纸条上写的话；stories = 宠物去它家回来讲的小见闻（{pet} 换成宠物的名字） */
+ *  look 指定角色外观；notes = 它留下的脚印纸条上写的话；stories = 宠物去它家回来讲的小见闻（{pet} 换成宠物的名字） */
 export interface NeighborDef { name: string; home: string; look: string; desc: string; hello: string; notes: string[]; stories: string[]; /** 公母和大小（按最初设计算） */ sex: Sex; size: number; /** 从哪来：roof = 从左边的屋檐过来、顺着阳台的木梯下来；fence = 从院子的栅栏进出 */ route: 'roof' | 'fence' }
 export const NEIGHBORS: Record<string, NeighborDef> = {
   mochi: { route: 'fence', sex: 'f', size: 0.84, name: '麻薯', home: '隔壁奶茶店', look: 'look:solid|#F6F1E7|#E9DFCB|#4A4550|#6FA8DC|1', desc: '隔壁奶茶店的白猫，慢吞吞的，最爱蹭饭和晒太阳', hello: '喵——（慢慢地走了进来）',

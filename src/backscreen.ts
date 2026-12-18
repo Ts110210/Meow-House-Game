@@ -5,13 +5,15 @@
 import { CONFIG, DAY, FUR_COLORS, type ActionName } from './config';
 import { AssetStore } from './assets';
 import { drawDefaultSheet } from './art/defaultPet';
+import { pixelCat } from './art/pixelCat';
 import { renderPostcard } from './art/postcard';
+import { pixelIcon } from './art/icons';
 import { blobs, kv } from './platform/storage';
 import { loadSave } from './save';
 import * as sim from './sim';
 import { drawFrame, frameIndex, loadImage, normalizeSheet, previewSet, type SpriteSet } from './sprites';
 import type { GameState, Pet } from './types';
-import { BACK_MODES, backMode, type BackModeView } from './backscreenModes';
+import { BACK_MODES, backLabel, backMode, drawBackRoom, type BackModeView } from './backscreenModes';
 
 const STAT_COLOR = { food: '#d9a94a', mood: '#e08e79', clean: '#9fb4c7' };
 const STAT_NAME = { food: '饱食', mood: '心情', clean: '干净' };
@@ -21,12 +23,13 @@ function dur(ms: number): string {
   return h > 0 ? `${h} 小时 ${m} 分` : `${Math.max(1, m)} 分钟`;
 }
 
-export interface BackView { state: GameState; pet: Pet | undefined; set: SpriteSet | undefined; happy: boolean; card: { image: HTMLCanvasElement; text: string } | null; hideCameraHint?: boolean;
+export interface BackView { assets?: AssetStore; state: GameState; pet: Pet | undefined; set: SpriteSet | undefined; happy: boolean; card: { image: HTMLCanvasElement; text: string } | null; hideCameraHint?: boolean;
   /** 画哪一种画面（backscreenModes.ts 里的 id）；不写 = 宠物。小剧场和时钟要用到 setOf、doing */
   mode?: string; setOf?: BackModeView['setOf']; doing?: BackModeView['doing'] }
 
 export function drawBackScreen(ctx: CanvasRenderingContext2D, t: number, v: BackView) {
   const B = CONFIG.backScreen; const s = v.state; const cam = B.cameraArea;
+  ctx.imageSmoothingEnabled = v.assets?.theme !== 'pixel';
   ctx.fillStyle = '#f3e9da'; ctx.fillRect(0, 0, B.width, B.height);
   // 摄像头占掉的区域：预览里画成灰色；真机上这里本来就被镜头挡住，留空
   if (!v.hideCameraHint) {
@@ -35,30 +38,39 @@ export function drawBackScreen(ctx: CanvasRenderingContext2D, t: number, v: Back
     ctx.fillStyle = '#8c857a'; ctx.font = '24px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('摄像头区域', cam.x + cam.w / 2, cam.h / 2 + 8);
   } else { ctx.fillStyle = '#000'; ctx.fillRect(cam.x, cam.y, cam.w, cam.h); }
   const x0 = cam.x + cam.w, w = B.width - x0; const cx = x0 + w / 2;
+  const area = { x: x0, w, h: B.height };
   ctx.textAlign = 'center';
   if (v.card) {
+    drawBackRoom(ctx, { ...v, area });
     const src = v.card.image; const cw = w - 60, ch = cw * (src.height / src.width);
     ctx.fillStyle = '#fff'; ctx.fillRect(x0 + 20, 60, cw + 20, ch + 70);
     ctx.drawImage(src, x0 + 30, 70, cw, ch);
-    ctx.fillStyle = '#5b4634'; ctx.font = 'bold 30px sans-serif'; ctx.fillText(v.card.text, cx, 70 + ch + 44);
+    ctx.fillStyle = '#5b4634'; ctx.font = 'bold 30px sans-serif'; ctx.fillText(v.card.text, cx, 70 + ch + 44, cw);
     return;
   }
   // 别的画面（小剧场、时钟……）：交给 backscreenModes.ts 里对应的那一种去画
-  if (v.mode && v.mode !== 'pet') { backMode(v.mode).draw(ctx, t, { state: s, pet: v.pet, setOf: v.setOf ?? (() => v.set), doing: v.doing, area: { x: x0, w, h: B.height } }); ctx.textAlign = 'center'; return; }
+  if (v.mode && v.mode !== 'pet') { backMode(v.mode).draw(ctx, t, { assets: v.assets, state: s, pet: v.pet, setOf: v.setOf ?? (() => v.set), doing: v.doing, area }); ctx.textAlign = 'center'; return; }
   const p = v.pet;
   if (!p) { ctx.fillStyle = '#8f7b66'; ctx.font = '32px sans-serif'; ctx.fillText('家里还没有宠物', cx, B.height / 2); return; }
-  ctx.fillStyle = '#c99a6b'; ctx.fillRect(x0, 470, w, B.height - 470);
-  ctx.fillStyle = '#5b4634'; ctx.font = 'bold 38px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(p.name, x0 + 36, 70);
+  const pixel = drawBackRoom(ctx, { ...v, area });
+  ctx.font = 'bold 38px sans-serif';
+  if (pixel) backLabel(ctx, x0 + 18, 18, Math.min(425, ctx.measureText(p.name).width + 36), 70);
+  else { ctx.fillStyle = '#c99a6b'; ctx.fillRect(x0, 470, w, B.height - 470); }
+  ctx.fillStyle = '#5b4634'; ctx.textAlign = 'left'; ctx.fillText(p.name, x0 + 36, 70, 390);
   ctx.textAlign = 'center';
   if (p.lostSince !== null) {
-    ctx.fillStyle = '#8f7b66'; ctx.font = 'bold 50px sans-serif'; ctx.fillText('离家出走了', cx, 280);
+    if (pixel) backLabel(ctx, cx - 215, 201, 430, 166);
+    ctx.fillStyle = pixel ? '#5b4634' : '#8f7b66'; ctx.font = 'bold 50px sans-serif'; ctx.fillText('离家出走了', cx, 280);
     ctx.font = '28px sans-serif'; ctx.fillText(p.searchUntil !== null ? '狸花猫正在找它' : '去门口找狸花猫帮忙', cx, 336);
     return;
   }
-  if (p.tripId) {
+  if (p.tripId || p.outing) {
     const trip = s.trips.find((x) => x.id === p.tripId);
-    ctx.fillStyle = '#8f7b66'; ctx.font = 'bold 54px sans-serif'; ctx.fillText('出门中', cx, 280);
-    ctx.font = '30px sans-serif'; if (trip) ctx.fillText(`还有 ${dur(trip.returnAt - s.clock)} 回家`, cx, 340);
+    const icon = pixel && pixelIcon(p.outing ? '🐾' : '🧳');
+    if (icon) ctx.drawImage(icon, cx - 150, 368, 160, 160);
+    if (pixel) backLabel(ctx, x0 + 28, 202, 460, 162);
+    ctx.fillStyle = pixel ? '#5b4634' : '#8f7b66'; ctx.font = 'bold 50px sans-serif'; ctx.fillText(p.outing ? '去邻居家玩了' : '出门中', cx - 80, trip ? 273 : 300);
+    ctx.font = '30px sans-serif'; if (trip) ctx.fillText(`还有 ${dur(trip.returnAt - s.clock)} 回家`, cx - 80, 340, 430);
   } else if (v.set) {
     const a: ActionName = v.happy ? 'happy' : sim.isWeak(p) ? 'sleep' : 'idle';
     const size = 400 * CONFIG.growth.backScale[sim.stageOf(p)];
@@ -102,9 +114,13 @@ export async function bootBackScreen() {
   const sets = new Map<string, SpriteSet>();
   const setFor = async (spriteId: string) => {
     if (sets.has(spriteId)) return;
+    const pixel = pixelCat(assets, spriteId, 'main');
+    if (pixel) { sets.set(spriteId, previewSet(pixel, true)); return; }
     let sheet: HTMLCanvasElement | null = null;
     if (spriteId.startsWith('custom:')) {
       try { const raw = await blobs.get(spriteId); if (raw) { const img = await loadImage((JSON.parse(raw) as { sheet: string }).sheet); sheet = document.createElement('canvas'); sheet.width = img.width; sheet.height = img.height; sheet.getContext('2d')!.drawImage(img, 0, 0); } } catch { sheet = null; }
+    } else if (spriteId.startsWith('look:')) {
+      sheet = drawDefaultSheet(spriteId);
     } else {
       const color = spriteId.slice(8); const pic = assets.get(`pet.${color}`); const r = pic ? normalizeSheet(pic, false, assets.isPixel(pic)) : null;
       sheet = r && r.ok && r.sheet ? r.sheet : drawDefaultSheet(FUR_COLORS[color] ? color : 'orange');
@@ -126,7 +142,7 @@ export async function bootBackScreen() {
     if (newest && newest.id !== lastCardId) {
       if (!first) {
         const names = newest.petIds.map((id) => s.pets.find((p) => p.id === id)?.name ?? '').join(' 和 ');
-        card = { image: renderPostcard(newest, newest.petIds.map((id) => sets.get(s.pets.find((p) => p.id === id)?.spriteId ?? '')), assets.get(`postcard.${newest.destId}`)), text: `${names}回来了` };
+        card = { image: renderPostcard(newest, newest.petIds.map((id) => sets.get(s.pets.find((p) => p.id === id)?.spriteId ?? '')), assets.get(`postcard.${newest.destId}`), false, assets.theme === 'pixel'), text: `${names}回来了` };
         cardUntil = performance.now() + 12000;
       }
       lastCardId = newest.id;
@@ -149,7 +165,7 @@ export async function bootBackScreen() {
   const loop = (t: number) => {
     if (state) {
       const list = alive(); const pet = list.length ? list[petIndex % list.length] : undefined;
-      drawBackScreen(ctx, t, { state, pet, set: pet ? sets.get(pet.spriteId) : undefined, happy: performance.now() < happyUntil, card: card && performance.now() < cardUntil ? card : null, hideCameraHint: true, mode, setOf: (p) => sets.get(p.spriteId) });
+      drawBackScreen(ctx, t, { assets, state, pet, set: pet ? sets.get(pet.spriteId) : undefined, happy: performance.now() < happyUntil, card: card && performance.now() < cardUntil ? card : null, hideCameraHint: true, mode, setOf: (p) => sets.get(p.spriteId) });
     } else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, B.width, B.height); ctx.fillStyle = '#fff'; ctx.font = '30px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('先在主屏打开一次游戏', B.cameraArea.w + (B.width - B.cameraArea.w) / 2, B.height / 2); }
     requestAnimationFrame(loop);
   };

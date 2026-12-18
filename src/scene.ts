@@ -7,6 +7,9 @@ import { Application, Circle, Container, Graphics, Rectangle, Sprite, Text, Text
 import { ASSETS, PIXEL_ART, type ObjectDef } from './assets.config';
 import type { AssetStore } from './assets';
 import { drawWant } from './art/want';
+import { pixelIcon } from './art/icons';
+import * as pixelFx from './art/pixelEffects';
+import { groundEdge, joinGardenSky, pixelOutdoor, pixelSkyColor, pixelWindow } from './art/pixelOutdoor';
 import { drawObject, drawTop, drawWindowView, drawZone, groundColor, objectAspect, roomPalette, skyFor, type Env } from './art/room';
 import { renderPostcard } from './art/postcard';
 import { CONFIG, DECOR, PALETTE, SOUVENIRS, SPRITE, VISITORS, ZONES, type ActionName , NEIGHBORS, FIND_KINDS, SEASON_FINDS } from './config';
@@ -174,7 +177,8 @@ export class Scene {
   /** 能钻进去的家具的「前面一层」：有宠物在里面时才显示，盖在宠物身上 */
   /** 窗外的风景：每扇窗户后面一张，win = 窗户本身（拖动调整时跟着走） */
   private windowViews: { box: Container; sp: Sprite; rain: Graphics; win: Sprite; glass: [number, number, number, number]; sig: string }[] = [];
-  private fronts = new Map<string, Sprite>(); private npc: Sprite | null = null; private visitorSprites = new Map<string, Sprite>(); private fishes: Graphics[] = [];
+  private fronts = new Map<string, Sprite>(); private npc: Sprite | null = null; private visitorSprites = new Map<string, Sprite>();
+  private fishes: { sp: Graphics; homeX: number; homeY: number; range: number; phase: number }[] = [];
   private floats: { t: Text; t0: number }[] = [];
   private follow: { id: string; until: number } | null = null;
   private envSig = ''; private ownedSig: string | null = null;
@@ -251,7 +255,7 @@ export class Scene {
 
   private tex(src: HTMLCanvasElement) {
     const t = Texture.from(src);
-    if (this.assets.isPixel(src)) t.source.scaleMode = 'nearest';
+    if (this.assets.theme === 'pixel') t.source.scaleMode = 'nearest';
     this.textures.push(t);
     return t;
   }
@@ -260,10 +264,11 @@ export class Scene {
     return bg.full || !!this.roomPic(`room.zone.${ZONES[i].id}`) || (!!this.roomPic('room.strip') && i < ASSETS.room.strip.coverZones);
   }
   private room() { return sim.roomOf(this.game.state); }
-  /** 自带的户外图是晴天的；其他时段仍由程序画天空、星月和积雪。 */
+  /** 保留像素房间的分层和屋檐，水粉的特殊天气沿用原有动态风景。 */
   private roomPic(key: string, env?: Env) {
     const pic = this.assets.getSkinned(key, this.room());
     if (env && this.assets.isBundled(key, pic) && (key === 'room.top' || key === 'room.zone.balcony' || key === 'room.zone.garden')) {
+      if (pic && this.assets.isPixel(pic)) return pixelOutdoor(key, pic, this.assets.get(key) ?? pic, env);
       if (env.time !== 'day' || env.weather === 'rain' || env.season === 'winter') return undefined;
     }
     return pic;
@@ -291,12 +296,12 @@ export class Scene {
       const key = `room.zone.${z.id}`;
       const img = bg.full ? null : this.roomPic(key, env);
       // 导入的长图仍盖住默认背景，单独上传的区域图优先级最高。
-      if (strip && i < cover && (!img || this.assets.isBundled(key, img))) return null;
+      if (strip && i < cover && (!img || this.assets.isBundled(key, this.roomPic(key)))) return null;
       const sp = new Sprite(this.tex(img ?? drawZone(z.id, i, env, room))); this.bgLayer.addChild(sp);
       return { sp, code: !img };
     });
     // 上面那一层：有上层图就切成 8 段（每段在一个区域的正上方），没有就用代码画
-    const top = this.roomPic('room.top', env); this.topCode = !full && (!top || this.assets.isBundled('room.top', top));
+    const top = this.roomPic('room.top', env); this.topCode = !full && (!top || this.assets.isBundled('room.top', this.roomPic('room.top')));
     this.fullTop = full ? this.tiled(full, 0, half) : null; this.topSprites = [];
     if (this.fullTop) this.bgLayer.addChild(this.fullTop.c);
     else this.topSprites = ZONES.map((_, i) => { const sp = new Sprite(this.tex(top ? this.topPiece(top, i) : drawTop(i * BASE_ZW, BASE_ZW, env, room))); this.bgLayer.addChild(sp); return sp; });
@@ -334,7 +339,13 @@ export class Scene {
   /** 上层图的第 i 段（横向 8 等分） */
   private topPiece(img: HTMLCanvasElement | HTMLImageElement, i: number): HTMLCanvasElement {
     const cw = img.width / N, cv = document.createElement('canvas'); cv.width = Math.round(cw); cv.height = img.height;
-    cv.getContext('2d')!.drawImage(img, i * cw, 0, cw, img.height, 0, 0, cw, img.height); return cv;
+    cv.getContext('2d')!.drawImage(img, i * cw, 0, cw, img.height, 0, 0, cw, img.height);
+    if (ZONES[i].id === 'garden' && this.assets.isPixel(this.roomPic('room.top')) && this.assets.isPixel(this.roomPic('room.zone.garden'))) {
+      const garden = this.zoneSprites[i]?.sp.texture.source.resource;
+      const roof = this.assets.get('room.top');
+      if (garden instanceof HTMLCanvasElement && roof) joinGardenSky(cv, roof, garden);
+    }
+    return cv;
   }
 
   private env(): Env { return { time: sim.dayTime(this.game.state), season: sim.season(this.game.state), weather: sim.weather(this.game.state) }; }
@@ -349,7 +360,7 @@ export class Scene {
       const id = ZONES[i].id;
       if (!z.code && !OUTDOOR.includes(id)) return;
       const img = this.roomPic(`room.zone.${id}`, env);
-      if (img && !z.code) return;
+      if (img && !z.code && img === z.sp.texture.source.resource) return;
       z.code = !img;
       swap(z.sp, img ?? drawZone(id, i, env, this.room()));
     });
@@ -368,13 +379,20 @@ export class Scene {
     const rp = roomPalette(this.room());
     const env = this.env();
     // 上层图再往上（很高的屏幕才看得到）接着天空
-    g.rect(-3000, -3000 - H, W + 6000, 3000 + 2).fill(hex(skyFor(env)));
+    g.rect(-3000, -3000 - H, W + 6000, 3000 + 2).fill(this.assets.theme === 'pixel' ? pixelSkyColor(env) : hex(skyFor(env)));
     g.rect(-3000, -H, W + 6000, H).fill(hex(rp.ceiling));
     g.rect(-3000, 0, W + 6000, fy).fill(hex(rp.wall));
     g.rect(-3000, fy, W + 6000, 3000).fill(hex(rp.floor));
     g.rect(-3000, -5, W + 6000, 5).fill({ color: hex(PALETTE.ink), alpha: 0.25 });
     // 屏幕底部往下延伸的地面：院子是草地，其他是木地板
-    ZONES.forEach((z, i) => { const c = groundColor(z.id, env, this.room()); if (c !== rp.floor && this.zoneSprites[i]?.code) g.rect(zx(i), H - 2, zw(i) + (i === N - 1 ? 3000 : 0), 3000).fill(c.startsWith('#') ? hex(c) : c); });
+    ZONES.forEach((z, i) => {
+      const bg = this.zoneSprites[i];
+      if (!bg) return;
+      const src = bg.sp.texture.source.resource;
+      const bundled = z.id === 'garden' && this.assets.isPixel(this.roomPic('room.zone.garden'));
+      const c = bundled && src instanceof HTMLCanvasElement ? groundEdge(src) : bg.code ? groundColor(z.id, env, this.room()) : rp.floor;
+      if (c !== rp.floor) g.rect(zx(i), H - 2, zw(i) + (i === N - 1 ? 3000 : 0), 3000).fill(typeof c === 'string' ? hex(c) : c);
+    });
     this.drawShade();
     if (this.stripArt && geo.strip) this.placeTiled(this.stripArt, geo.strip.x, 0, geo.strip.w, H);
     // 整张图的上半张和下半张用同一套横向位置；否则上层每一段在对应区域的正上方
@@ -429,7 +447,7 @@ export class Scene {
     const sig = JSON.stringify([this.editMode, this.decorMode, sim.season(s), s.decor, s.owned, s.skins, s.finds.map((f) => f.id), s.gifts.map((g) => g.id), sim.shownSouvenirs(s), sim.shownPostcards(s).map((c) => c.id), s.pets.map((p) => p.spriteId), sim.lostPets(s).length, s.pets.some((p) => p.searchUntil !== null), s.visitors.map((v) => v.id), s.pond.map((p, i) => (p == null ? 0 : sim.pondReady(s, i) ? 2 : 1))]);
     if (sig === this.objSig) return;
     this.objSig = sig;
-    this.clearObjects(); this.objSprites.clear(); this.editBoxes.clear(); this.findSprites = [];
+    this.clearObjects(); this.objSprites.clear(); this.editBoxes.clear();
     this.fronts.clear(); this.windowViews = []; this.npc = null; this.visitorSprites.clear(); this.decorSprites.clear(); this.fishes = [];
 
     // 装饰：墙上的和地上铺的永远在最后面；摆在地上的和家具、宠物一起按脚底的位置排前后
@@ -472,7 +490,7 @@ export class Scene {
         this.addSorted(lining, pos.y - 0.01);
       }
       if (kind === 'cabinet') sim.shownSouvenirs(s).forEach((id, i) => {
-        const t = new Text({ text: SOUVENIRS[id]?.icon ?? '?', style: { fontSize: 30 } });
+        const t = this.itemIcon(SOUVENIRS[id]?.icon ?? '?', 30, id);
         t.anchor.set(0.5); t.position.set(left + sp.width * (0.26 + (i % 3) * 0.24), top + sp.height * (0.2 + Math.floor(i / 3) * 0.307));
         t.eventMode = 'none'; // 摆着的纪念品不挡点击，点到它等于点收藏柜
         this.addSorted(t, pos.y + 0.05);
@@ -484,10 +502,11 @@ export class Scene {
         if (p == null) return;
         const ready = sim.pondReady(s, i); const f = new Graphics(); const k = ready ? 1 : 0.55;
         const col = ready ? hex(PALETTE.coral) : 0xf2d2c6;
-        f.ellipse(0, 0, 18 * k, 8 * k).fill(col).poly([-16 * k, 0, -28 * k, -7 * k, -28 * k, 7 * k]).fill(col).circle(10 * k, -2 * k, 1.6).fill(0x5b4634);
+        if (this.assets.theme === 'pixel') pixelFx.pondFish(f, ready);
+        else f.ellipse(0, 0, 18 * k, 8 * k).fill(col).poly([-16 * k, 0, -28 * k, -7 * k, -28 * k, 7 * k]).fill(col).circle(10 * k, -2 * k, 1.6).fill(0x5b4634);
         f.position.set(left + sp.width * (0.3 + i * 0.2), top + sp.height * (0.42 + (i % 2) * 0.16));
-        (f as any).homeX = f.x; (f as any).range = sp.width * 0.09; (f as any).phase = i * 2.1;
-        f.eventMode = 'none'; this.addSorted(f, pos.y + 0.05); this.fishes.push(f);
+        f.eventMode = 'none'; this.addSorted(f, pos.y + 0.05);
+        this.fishes.push({ sp: f, homeX: f.x, homeY: f.y, range: sp.width * 0.09, phase: i * 2.1 });
       });
       // 能钻进去的家具（浴缸、纸箱、洗衣篮、隧道）：前半边单独再画一层，盖在宠物上面，这样宠物看起来是待在里面
       if (def.frontFrom != null && src && !this.editMode) {
@@ -502,7 +521,7 @@ export class Scene {
         const FRAMES = img ? ASSETS.albumFrames : [[11, 27, 58, 42], [93, 11, 44, 60], [19, 95, 42, 56], [85, 99, 54, 40]]; const kx = sp.width / 150, ky = sp.height / 170;
         sim.shownPostcards(s).forEach((card, i) => {
           const [fx, fy, fw, fh] = FRAMES[i];
-          const full = renderPostcard(card, card.petIds.map((id) => this.game.spriteOf(this.game.pet(id))), this.assets.get(`postcard.${card.destId}`));
+          const full = renderPostcard(card, card.petIds.map((id) => this.game.spriteOf(this.game.pet(id))), this.assets.get(`postcard.${card.destId}`), false, this.assets.theme === 'pixel');
           const thumb = document.createElement('canvas'); thumb.width = fw * 4; thumb.height = fh * 4;
           const k = Math.max(thumb.width / full.width, thumb.height / full.height); const dw = full.width * k, dh = full.height * k;
           thumb.getContext('2d')!.drawImage(full, (thumb.width - dw) / 2, (thumb.height - dh) / 2, dw, dh);
@@ -521,23 +540,29 @@ export class Scene {
       this.addSorted(n, n.y); this.npc = n;
     }
     // 院子里等着捡的小东西（邻居留下的、季节活动的）：点一下捡起来
+    let firstColumn = 0;
     if (!this.editMode && !this.decorMode) s.finds.forEach((f, i) => {
       const gi = zoneIndex('garden'); if (gi < 0) return;
       const icon = FIND_KINDS[f.kind]?.icon ?? SEASON_FINDS[f.kind]?.icon ?? '✨';
-      const n = new Text({ text: icon, style: { fontSize: 44 } }); n.anchor.set(0.5, 1);
-      n.position.set(zx(gi) + zw(gi) * Math.max(0.05, Math.min(0.95, f.x)), Math.min(depthMax(), depthMin() + 14 + (i % 3) * 22));
-      n.eventMode = 'static'; n.cursor = 'pointer'; n.hitArea = new Rectangle(-34, -60, 68, 72);
+      const n = this.itemIcon(icon, 44, f.kind); n.anchor.set(0.5, 1);
+      // 四件都攒齐时也要能逐个点到。按掉落位置优先分配池边空地的左右两列。
+      const pond = this.objSprites.get('pond');
+      const bank = pond ? Math.max(96, pond.x - pond.width / 2 - zx(gi)) : zw(gi) * 0.25;
+      if (i % 2 === 0) firstColumn = f.x * zw(gi) < bank / 2 ? 0 : 1;
+      const column = i % 2 === 0 ? firstColumn : 1 - firstColumn;
+      n.position.set(zx(gi) + bank * (column ? 0.75 : 0.27), Math.min(depthMax(), depthMin() + 17 + Math.floor(i / 2) * 54));
+      n.eventMode = 'static'; n.cursor = 'pointer'; n.hitArea = new Rectangle(-25 / n.scale.x, -47 / n.scale.y, 50 / n.scale.x, 52 / n.scale.y);
       n.on('pointertap', this.tap(() => this.hooks.onObject('find', f.id)));
-      this.addSorted(n, n.y); this.findSprites.push(n);
+      this.addSorted(n, n.y);
     });
-    // 猫叼回来放在门口的礼物：点一下收起来（图标是占位的表情符号）
+    // 猫叼回来放在门口的礼物：点一下收起来
     if (!this.editMode && !this.decorMode) s.gifts.forEach((g, i) => {
       const door = objPos(ASSETS.objects.door); const icon = TREASURES[g.kind]?.icon ?? '🎁';
-      const n = new Text({ text: icon, style: { fontSize: 40 } }); n.anchor.set(0.5, 1);
+      const n = this.itemIcon(icon, 40, g.kind); n.anchor.set(0.5, 1);
       n.position.set(door.x + 70 + (i % 3) * 46, Math.min(depthMax(), depthMin() + 18 + Math.floor(i / 3) * 26));
-      n.eventMode = 'static'; n.cursor = 'pointer'; n.hitArea = new Rectangle(-30, -54, 60, 64);
+      n.eventMode = 'static'; n.cursor = 'pointer'; n.hitArea = new Rectangle(-23 / n.scale.x, -46 / n.scale.y, 46 / n.scale.x, 52 / n.scale.y);
       n.on('pointertap', this.tap(() => this.hooks.onObject('gift', g.id)));
-      this.addSorted(n, n.y); this.findSprites.push(n);
+      this.addSorted(n, n.y);
     });
     // 访客：站在门口，头顶有个小气泡，点一下看它来干什么
     if (!this.editMode) s.visitors.forEach((v, i) => {
@@ -546,8 +571,8 @@ export class Scene {
       const n = new Sprite(set.tex[0][0]); n.anchor.set(0.5, 0.9); n.scale.set(-sc, sc);
       n.position.set(door.x + (this.npc ? -118 - i * 90 : 118 - i * 236) * door.k, geo.floorY + (H - geo.floorY) * (0.34 + i * 0.06));
       n.eventMode = 'static'; n.cursor = 'pointer'; n.on('pointertap', this.tap(() => this.hooks.onObject('visitor', v.id)));
-      const bubble = new Text({ text: v.kind === 'gift' ? '🎁' : v.kind === 'trade' ? '🔁' : '✉️', style: { fontSize: 64 } });
-      bubble.anchor.set(0.5, 1); bubble.scale.set(-1 / sc * 0.42, 1 / sc * 0.42); bubble.position.set(0, -256 * 0.86); bubble.eventMode = 'none'; n.addChild(bubble);
+      const bubble = this.itemIcon(v.kind === 'gift' ? '🎁' : v.kind === 'trade' ? '🔁' : '✉️', 64);
+      bubble.anchor.set(0.5, 1); bubble.scale.set(-bubble.scale.x / sc * 0.42, bubble.scale.y / sc * 0.42); bubble.position.set(0, -256 * 0.86); bubble.eventMode = 'none'; n.addChild(bubble);
       this.addSorted(n, n.y); this.visitorSprites.set(v.id, n);
     });
     if (this.editMode) for (const [kind, sp] of this.objSprites) {
@@ -945,7 +970,15 @@ export class Scene {
   private lastFrameReal = 0; private greeted = false;
   /** 记一个「第一次」进纪念册（只有第一次会真的记） */
   private first(petId: string, kind: string) { if (this.game.state.firsts[petId]?.[kind]) return; this.game.act((st) => { sim.markFirst(st, petId, kind); return { ok: true }; }); }
-  private findSprites: Text[] = [];
+  private itemIcon(symbol: string, size: number, itemId?: string) {
+    const icon = this.assets.theme === 'pixel' && pixelIcon(symbol, itemId);
+    if (!icon) return new Text({ text: symbol, style: { fontSize: size } });
+    const t = Texture.from(icon);
+    t.source.scaleMode = 'nearest';
+    const sp = new Sprite(t);
+    sp.width = sp.height = size;
+    return sp;
+  }
 
   // ---------- 罐头、便当：摆在厨房地上，吃完留下空罐、空盒，过一会儿消失 ----------
   private dishes = new Map<string, { id: string; kind: 'can' | 'feast'; owner: string; x: number; y: number; dir: 1 | -1; sp: Sprite; started: boolean; endAt: number; emptyUntil: number }>();
@@ -1241,6 +1274,10 @@ export class Scene {
       // 以洞口为中心，对齐猫脸而非整张精灵图。
       return { x: A.x + A.w * 0.34 - 45 * sc, y: A.y - A.h * 0.5 + 86 * sc, z: A.y + 0.1 };
     }
+    if (kind === 'box' && this.assets.isPixel(art)) {
+      const rim = A.y - A.h * (1 - (ASSETS.objects.box.frontFrom ?? 0.42));
+      return { x: A.x, y: rim + 56 * sc, z: A.y + 0.1 };
+    }
     if (kind === 'tub') {
       const from = this.assets.isPixel(art) ? PIXEL_ART.tubFront : ASSETS.objects.tub.frontFrom ?? 0.2;
       const rim = A.y - A.h * (1 - from);
@@ -1313,7 +1350,11 @@ export class Scene {
   // ---------- 「想要」的小气泡 ----------
   private wantTexture(kind: sim.WantKind): Texture {
     let t = this.wantTex.get(kind);
-    if (!t) { t = Texture.from(this.assets.get(`want.${kind}`) ?? drawWant(kind)); this.wantTex.set(kind, t); } // 自己管销毁（clearWants），不放进 this.textures
+    if (!t) {
+      t = Texture.from(this.assets.get(`want.${kind}`) ?? drawWant(kind));
+      if (this.assets.theme === 'pixel') t.source.scaleMode = 'nearest';
+      this.wantTex.set(kind, t);
+    }
     return t;
   }
   private dropWant(id: string, cooldown: boolean) {
@@ -1857,7 +1898,13 @@ export class Scene {
       const w = v.win; const [a, b, c, d] = v.glass; const gw = w.width * (c - a), gh = w.height * (d - b);
       v.box.position.set(w.x - w.width / 2 + a * w.width, w.y - w.height + b * w.height);
       const sig = `${this.envKey(env)}|${Math.round(gw)}x${Math.round(gh)}`;
-      if (sig !== v.sig) { v.sig = sig; const old = v.sp.texture; v.sp.texture = this.tex(drawWindowView(gw, gh, env, Math.round(w.x))); if (old !== Texture.EMPTY) { this.textures = this.textures.filter((t) => t !== old); old.destroy(true); } }
+      if (sig !== v.sig) {
+        v.sig = sig;
+        const old = v.sp.texture;
+        const draw = this.assets.theme === 'pixel' ? pixelWindow : drawWindowView;
+        v.sp.texture = this.tex(draw(gw, gh, env, Math.round(w.x)));
+        if (old !== Texture.EMPTY) { this.textures = this.textures.filter((t) => t !== old); old.destroy(true); }
+      }
       v.sp.width = gw; v.sp.height = gh; v.box.visible = w.visible && w.alpha > 0;
       // 下雨（冬天是下雪，不画雨丝）：玻璃上的雨丝
       const g = v.rain.clear();
@@ -1865,7 +1912,8 @@ export class Scene {
         const t = this.now / 1000;
         for (let i = 0; i < 12; i++) {
           const x = (i * 37.1 + t * 14) % gw, y = (i * 29.3 + t * (190 + (i % 4) * 30)) % Math.max(1, gh - 16);
-          g.moveTo(x, y).lineTo(x - 2, y + 13).stroke({ width: 1.4, color: 0xe6f0f6, alpha: 0.8 });
+          if (this.assets.theme === 'pixel') pixelFx.rainfall(g, Math.max(2, Math.min(gw - 3, x)), y, true);
+          else g.moveTo(x, y).lineTo(x - 2, y + 13).stroke({ width: 1.4, color: 0xe6f0f6, alpha: 0.8 });
         }
       }
     }
@@ -1873,6 +1921,8 @@ export class Scene {
 
   private drawWeather(env: Env) {
     const g = this.weather.clear();
+    const pixel = this.assets.theme === 'pixel';
+    const visible = (x: number, y: number) => x >= this.camX - 18 && x <= this.camX + this.viewW + 18 && y >= -this.world.y / this.scale - 24 && y <= H - this.lift + 24;
     const first = zoneIndex('balcony'); if (first < 0) return;
     const rain = env.weather === 'rain';
     // 雨雪花瓣只落在露天的地方：屋顶那一层里屋顶上面的天空、院子、阳台屋檐下面以外的地方
@@ -1883,8 +1933,9 @@ export class Scene {
       const t = this.now / 1000, w = worldW(), bottom = geo.floorY + 110, top = -H;
       for (let i = 0; i < 700; i++) {
         const x = (i * 97.3 + t * 60) % w, y = top + ((i * 53.7 + t * (520 + (i % 5) * 40)) % (bottom - top));
-        if (!open(x, y)) continue;
-        g.moveTo(x, y).lineTo(x - 5, y + 20).stroke({ width: 1.6, color: 0xdfeaf2, alpha: 0.75 });
+        if (!visible(x, y) || !open(x, y)) continue;
+        if (pixel) pixelFx.rainfall(g, x, y);
+        else g.moveTo(x, y).lineTo(x - 5, y + 20).stroke({ width: 1.6, color: 0xdfeaf2, alpha: 0.75 });
       }
       // 窗玻璃上的雨丝跟着窗户画（syncWindowViews）
       return;
@@ -1897,7 +1948,9 @@ export class Scene {
         const dragon = env.season === 'summer' && i === 1;
         const x = zx(gi) + (dragon ? 262 + Math.cos(t * 0.9) * 110 : 130 + i * 150 + Math.sin(t * 0.5 + i * 2) * 80) * k, y = geo.floorY + (dragon ? 60 + Math.sin(t * 1.8) * 16 : -40 + Math.sin(t * 1.3 + i) * 50 - i * 30);
         const flap = Math.abs(Math.sin(t * (dragon ? 30 : 12) + i)) * 9 + 3;
-        if (dragon) g.moveTo(x - 12, y).lineTo(x + 12, y).stroke({ width: 3, color: 0x4f8fa8 }).ellipse(x, y - flap * 0.6, 9, 3).fill({ color: 0xdff1f7, alpha: 0.85 }).ellipse(x, y + flap * 0.6, 9, 3).fill({ color: 0xdff1f7, alpha: 0.85 });
+        if (!visible(x, y)) continue;
+        if (pixel) pixelFx.insect(g, x, y, flap, dragon ? 'dragon' : i ? 'gold' : 'pink');
+        else if (dragon) g.moveTo(x - 12, y).lineTo(x + 12, y).stroke({ width: 3, color: 0x4f8fa8 }).ellipse(x, y - flap * 0.6, 9, 3).fill({ color: 0xdff1f7, alpha: 0.85 }).ellipse(x, y + flap * 0.6, 9, 3).fill({ color: 0xdff1f7, alpha: 0.85 });
         else g.poly([x, y, x - flap, y - 9, x - flap, y + 7]).fill(i ? 0xf2b84a : 0xe98aa6).poly([x, y, x + flap, y - 9, x + flap, y + 7]).fill(i ? 0xf6d06a : 0xf2b8c6).circle(x, y, 1.8).fill(0x5b4634);
       }
     }
@@ -1911,7 +1964,9 @@ export class Scene {
       // 萤火虫只在阳台和院子那一带、地面上方飞（数量和原来一样）
       if (kind === 'firefly') { if (i >= 34) break; x = x0 + ((seed * 3.7) % w0) + Math.sin(t * 0.6 + i) * 22; y = geo.floorY - 60 - ((seed * 1.3) % 240) + Math.cos(t * 0.8 + i * 2) * 14; if (zoneAt(x) === first && y > 430) continue; }
       else if (!open(x, y)) continue; // 阳台有屋檐：屋檐下面那一块不飘；屋顶下面是屋里
-      if (kind === 'snow') g.circle(x, y, 2.5 + (i % 3)).fill({ color: 0xffffff, alpha: 0.9 });
+      if (!visible(x, y)) continue;
+      if (pixel) pixelFx.weatherParticle(g, x, y, kind, i, t);
+      else if (kind === 'snow') g.circle(x, y, 2.5 + (i % 3)).fill({ color: 0xffffff, alpha: 0.9 });
       else if (kind === 'petal') g.ellipse(x, y, 5, 3).fill({ color: 0xf2b8c6, alpha: 0.9 });
       else if (kind === 'leaf') g.ellipse(x, y, 6, 3.5).fill({ color: i % 2 ? 0xe0914f : 0xd9a94a, alpha: 0.9 });
       else g.circle(x, y, 3).fill({ color: 0xf6ec9a, alpha: 0.5 + 0.5 * Math.sin(t * 3 + i) });
@@ -2046,6 +2101,11 @@ export class Scene {
         const bowl = this.objSprites.get('bowl');
         if (bowl) z = Math.max(z, bowl.y + 0.1);
       }
+      // 钓鱼的爪子、水花和波纹都在水面上，平时经过鱼塘仍从后面绕。
+      if (shown === 'fish' && a.station === 'pond') {
+        const pond = this.objSprites.get('pond');
+        if (pond) z = Math.max(z, pond.y + 0.1);
+      }
       const on = a.hop ?? a.perch; const spot = on ? this.perchSpot(on.kind, on.slot, sc) : null;
       if (a.hop && spot) {
         const t0 = Math.min(1, (this.now - a.hop.t0) / HOP_MS), t = a.hop.up ? t0 : 1 - t0, e = t * t * (3 - 2 * t);
@@ -2097,39 +2157,52 @@ export class Scene {
 
       // 洗澡的泡泡（上传的宠物没有洗澡动作时，就是「待机 + 泡泡」）
       a.fx.clear();
+      const pixel = this.assets.theme === 'pixel';
       if (a.action === 'play' && a.wandUntil > this.now) {
         // 逗猫棒（没买的时候是主人的一根手指头那么短的小草）
         const wand = !!s.owned.wand; const sw = Math.sin(this.now / 170) * 0.5; const len = (wand ? 150 : 70) * sc;
         const hx = a.dir * (wand ? 150 : 110) * sc, hy = -250 * sc; const tx = hx - a.dir * len * Math.sin(0.5 + sw) * 0.9, ty = hy + len * Math.cos(0.5 + sw) * 0.75;
-        a.fx.moveTo(hx, hy).lineTo(tx, ty).stroke({ width: 3, color: wand ? 0x8a5b3c : 0x7fa884 });
-        if (wand) a.fx.ellipse(tx, ty + 8, 9, 15).fill(hex(PALETTE.coral)).ellipse(tx - 7, ty + 6, 5, 11).fill(hex(PALETTE.mustard));
-        else a.fx.ellipse(tx, ty + 4, 5, 8).fill(0x93b893);
+        if (pixel) pixelFx.teaser(a.fx, hx, hy, tx, ty, wand);
+        else {
+          a.fx.moveTo(hx, hy).lineTo(tx, ty).stroke({ width: 3, color: wand ? 0x8a5b3c : 0x7fa884 });
+          if (wand) a.fx.ellipse(tx, ty + 8, 9, 15).fill(hex(PALETTE.coral)).ellipse(tx - 7, ty + 6, 5, 11).fill(hex(PALETTE.mustard));
+          else a.fx.ellipse(tx, ty + 4, 5, 8).fill(0x93b893);
+        }
       }
       if (a.action === 'groom' && !a.inter) { // 给同伴舔毛、蹭头：头顶飘一颗小爱心
         const ph = (this.now / 1200) % 1, hx = a.dir * 96 * sc, hy = -210 * sc - ph * 26, al = 1 - ph;
-        a.fx.circle(hx - 5, hy, 6).fill({ color: 0xf2788a, alpha: al }).circle(hx + 5, hy, 6).fill({ color: 0xf2788a, alpha: al }).poly([hx - 10, hy + 3, hx + 10, hy + 3, hx, hy + 14]).fill({ color: 0xf2788a, alpha: al });
+        if (pixel) pixelFx.heart(a.fx, hx, hy, al);
+        else a.fx.circle(hx - 5, hy, 6).fill({ color: 0xf2788a, alpha: al }).circle(hx + 5, hy, 6).fill({ color: 0xf2788a, alpha: al }).poly([hx - 10, hy + 3, hx + 10, hy + 3, hx, hy + 14]).fill({ color: 0xf2788a, alpha: al });
       }
       if (a.action === 'fish' && a.station === 'butterfly') {
         // 扑蝴蝶：一只蝴蝶在爪子前面上下翻飞
         const tt = this.now / 1000, bx = a.dir * (86 + Math.sin(tt * 2.3) * 22) * sc, by = (-120 + Math.sin(tt * 3.1) * 46) * sc, flap = Math.abs(Math.sin(tt * 14)) * 10 + 3;
-        a.fx.poly([bx, by, bx - flap, by - 9, bx - flap, by + 7]).fill(0xf2b84a).poly([bx, by, bx + flap, by - 9, bx + flap, by + 7]).fill(0xf6d06a).circle(bx, by, 2).fill(0x5b4634);
+        if (pixel) pixelFx.insect(a.fx, bx, by, flap, 'gold');
+        else a.fx.poly([bx, by, bx - flap, by - 9, bx - flap, by + 7]).fill(0xf2b84a).poly([bx, by, bx + flap, by - 9, bx + flap, by + 7]).fill(0xf6d06a).circle(bx, by, 2).fill(0x5b4634);
       }
       if (a.action === 'fish' && a.station === 'pond' && !a.hop) {
         // 在鱼塘边用爪子捞鱼：溅起来的水珠和一圈圈水纹。站在后面岸上的两只，水花在它们脚前面（往下一点）
-        const down = a.slot === 0 ? 0 : 26;
+        const pond = this.objSprites.get('pond');
+        const down = pixel && pond ? pond.y - pond.height * (a.slot === 0 ? 0.5 : 0.65) - py : a.slot === 0 ? 0 : 26;
+        const reach = pixel && a.slot === 0 && pond ? Math.max(80 * sc, pond.x - pond.width * 0.31 - px) : 80 * sc;
         for (let k = 0; k < 5; k++) {
           const ph = (this.now / 700 + k * 0.23) % 1;
-          a.fx.circle(a.dir * (62 + k * 9) * sc, down - 12 * sc - Math.sin(ph * Math.PI) * (24 + k * 6) * sc, 3 + (k % 2) * 1.5).fill({ color: 0xd6ecf5, alpha: 0.95 * (1 - ph) });
+          const x = a.dir * (reach + (k - 2) * 9 * sc), y = down - 12 * sc - Math.sin(ph * Math.PI) * (24 + k * 6) * sc;
+          if (pixel) pixelFx.splash(a.fx, x, y, 1 - ph);
+          else a.fx.circle(x, y, 3 + (k % 2) * 1.5).fill({ color: 0xd6ecf5, alpha: 0.95 * (1 - ph) });
         }
         const rp = (this.now / 900) % 1;
-        a.fx.ellipse(a.dir * 80 * sc, down + 4, (12 + rp * 26) * sc, (4 + rp * 7) * sc).stroke({ width: 2, color: 0xffffff, alpha: 0.85 * (1 - rp) });
+        if (pixel) pixelFx.ripple(a.fx, a.dir * reach, down + 4, (12 + rp * 26) * sc, (4 + rp * 7) * sc, 1 - rp);
+        else a.fx.ellipse(a.dir * 80 * sc, down + 4, (12 + rp * 26) * sc, (4 + rp * 7) * sc).stroke({ width: 2, color: 0xffffff, alpha: 0.85 * (1 - rp) });
       }
       if (a.action === 'bath') {
         for (let k = 0; k < 7; k++) {
           const ph = (this.now / 900 + k * 0.37) % 1;
           const dx = Math.sin(k * 2.4) * 84 * sc;
           const x = set.pixel ? -a.dir * (12 + Math.abs(dx)) : dx;
-          a.fx.circle(x, -20 - ph * 150 * sc * 1.3 - (k % 3) * 14, 6 + (k % 3) * 4).fill({ color: 0xffffff, alpha: 0.85 * (1 - ph) }).stroke({ width: 2, color: 0x8fc3da, alpha: 1 - ph });
+          const y = -20 - ph * 150 * sc * 1.3 - (k % 3) * 14;
+          if (pixel) pixelFx.bubble(a.fx, x, y, 6 + (k % 3) * 4, 1 - ph);
+          else a.fx.circle(x, y, 6 + (k % 3) * 4).fill({ color: 0xffffff, alpha: 0.85 * (1 - ph) }).stroke({ width: 2, color: 0x8fc3da, alpha: 1 - ph });
         }
       }
     });
@@ -2174,7 +2247,12 @@ export class Scene {
     });
 
     // 小鱼来回游
-    for (const f of this.fishes) { const ph = this.now / 1300 + (f as any).phase; f.x = (f as any).homeX + Math.sin(ph) * (f as any).range; f.scale.x = Math.cos(ph) >= 0 ? 1 : -1; f.y += Math.sin(this.now / 500 + (f as any).phase) * 0.05; }
+    for (const f of this.fishes) {
+      const ph = this.now / 1300 + f.phase;
+      f.sp.x = f.homeX + Math.sin(ph) * f.range;
+      f.sp.scale.x = Math.cos(ph) >= 0 ? 1 : -1;
+      f.sp.y = f.homeY + Math.sin(this.now / 500 + f.phase) * 2;
+    }
 
     // 狸花猫的待机动画
     const tabby = this.game.sprites.get('npc:tabby');

@@ -1,5 +1,5 @@
 // 读取精灵图：默认宠物和上传的宠物走同一套格式。
-import { Rectangle, Texture } from 'pixi.js';
+import { CanvasSource, Rectangle, Texture } from 'pixi.js';
 import { SPRITE, type ActionName, type ExtraAction } from './config';
 
 const C = SPRITE.cell;
@@ -16,21 +16,25 @@ export interface SpriteSet {
   pixel?: boolean;
 }
 
+/** 像素猫在显存中保留 64×64 的格子，Pixi 的坐标和锚点仍然按 256×256 计算。 */
+function sheetSource(sheet: HTMLCanvasElement, pixel: boolean) {
+  if (!pixel) return Texture.from(sheet).source;
+  return new CanvasSource({ resource: sheet, resolution: sheet.width / (N * C), scaleMode: 'nearest' });
+}
+
 /** sheet2 = 第二张精灵图（没有就不传） */
 export function buildSet(id: string, sheet: HTMLCanvasElement, avatar?: HTMLCanvasElement | null, sheet2?: HTMLCanvasElement | null, pixel = false): SpriteSet {
-  const rows = Math.min(SPRITE.rows.length, Math.floor(sheet.height / C));
-  const base = Texture.from(sheet);
-  if (pixel) base.source.scaleMode = 'nearest';
+  const rows = Math.min(SPRITE.rows.length, Math.floor(sheet.height * N / sheet.width));
+  const source = sheetSource(sheet, pixel);
   const tex: Texture[][] = [];
   for (let r = 0; r < rows; r++) {
-    tex.push(Array.from({ length: N }, (_, f) => new Texture({ source: base.source, frame: new Rectangle(f * C, r * C, C, C) })));
+    tex.push(Array.from({ length: N }, (_, f) => new Texture({ source, frame: new Rectangle(f * C, r * C, C, C) })));
   }
   const tex2: Texture[][] = [];
   if (sheet2) {
-    const b2 = Texture.from(sheet2);
-    if (pixel) b2.source.scaleMode = 'nearest';
-    const rows2 = Math.min(SPRITE.rows2.length, Math.floor(sheet2.height / C));
-    for (let r = 0; r < rows2; r++) tex2.push(Array.from({ length: N }, (_, f) => new Texture({ source: b2.source, frame: new Rectangle(f * C, r * C, C, C) })));
+    const source2 = sheetSource(sheet2, pixel);
+    const rows2 = Math.min(SPRITE.rows2.length, Math.floor(sheet2.height * N / sheet2.width));
+    for (let r = 0; r < rows2; r++) tex2.push(Array.from({ length: N }, (_, f) => new Texture({ source: source2, frame: new Rectangle(f * C, r * C, C, C) })));
   }
   return { id, sheet, rows, avatar: avatar ?? firstFrame(sheet), tex, tex2, pixel };
 }
@@ -50,13 +54,16 @@ export function normalizeSheet2(img: HTMLImageElement | HTMLCanvasElement, pixel
 }
 
 /** 只给面板里的预览动画用的轻量版：不建 Pixi 贴图 */
-export function previewSet(sheet: HTMLCanvasElement): SpriteSet {
-  return { id: 'preview', sheet, rows: Math.min(SPRITE.rows.length, Math.floor(sheet.height / C)), avatar: sheet, tex: [], tex2: [] };
+export function previewSet(sheet: HTMLCanvasElement, pixel = false): SpriteSet {
+  return { id: 'preview', sheet, rows: Math.min(SPRITE.rows.length, Math.floor(sheet.height * N / sheet.width)), avatar: sheet, tex: [], tex2: [], pixel };
 }
 
 function firstFrame(sheet: HTMLCanvasElement) {
   const cv = document.createElement('canvas'); cv.width = C; cv.height = C;
-  cv.getContext('2d')!.drawImage(sheet, 0, 0, C, C, 0, 0, C, C);
+  const ctx = cv.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  const cell = sheet.width / N;
+  ctx.drawImage(sheet, 0, 0, cell, cell, 0, 0, C, C);
   return cv;
 }
 
@@ -79,11 +86,11 @@ export function frameIndex(action: ActionName, t: number) {
 
 /** 在普通 canvas 上画一帧（明信片、背屏预览、面板里的小动画都用它） */
 export function drawFrame(ctx: CanvasRenderingContext2D, set: SpriteSet, action: ActionName, frame: number, x: number, y: number, size: number, flip = false) {
-  const r = rowFor(set, action);
+  const r = rowFor(set, action), cell = set.sheet.width / N;
   ctx.save();
   if (set.pixel) ctx.imageSmoothingEnabled = false;
-  if (flip) { ctx.translate(x + size, y); ctx.scale(-1, 1); ctx.drawImage(set.sheet, (frame % N) * C, r * C, C, C, 0, 0, size, size); }
-  else ctx.drawImage(set.sheet, (frame % N) * C, r * C, C, C, x, y, size, size);
+  if (flip) { ctx.translate(x + size, y); ctx.scale(-1, 1); }
+  ctx.drawImage(set.sheet, (frame % N) * cell, r * cell, cell, cell, flip ? 0 : x, flip ? 0 : y, size, size);
   ctx.restore();
 }
 

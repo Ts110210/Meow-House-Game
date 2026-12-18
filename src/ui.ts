@@ -3,6 +3,7 @@ import { TREASURES, FIRSTS } from './config';
 import { MOMENTS, QUESTS, SEXES, SEX_IDS, type Sex, NEIGHBORS, FIND_KINDS, SEASON_EVENTS, SEASON_FINDS, SKINS, SKIN_PRICE, ROOM_THEMES, ZONES, CONFIG, DAY, DESTS, TREAT, TIME_NAMES, SEASON_NAMES, FOODS, FRY, FUR_COLORS, DECOR, VISITORS, SEASON_IDS, TIME_IDS, SPECIAL_DECOR, TRAITS, TRAIT_IDS, type Trait, PATTERN_NAMES, DEFAULT_LOOK, encodeLook, decodeLook, type Look, type CoatPattern, GEAR, GOODS, HOUR, MIN, SOUVENIRS, SPRITE, TOOLS, type ActionName } from './config';
 import { renderPostcard } from './art/postcard';
 import { drawDefaultSheet } from './art/defaultPet';
+import { pixelCat } from './art/pixelCat';
 import type { Game } from './game';
 import { setToastHandler } from './platform/notify';
 import type { ObjectKind, Scene } from './scene';
@@ -13,6 +14,7 @@ import { BACK_MODES } from './backscreenModes';
 import { ASSETS, PIXEL_ART, type ArtTheme } from './assets.config';
 import { ART_THEME_KEY, selectedTheme } from './assets';
 import { phaseName } from './light';
+import { pixelIcon } from './art/icons';
 import { renderMoment } from './art/moment';
 import { exportLayout, isChanged, resetBackground, resetObjects, saveLayout } from './layout';
 import { bgCfg } from './geo';
@@ -28,6 +30,37 @@ import { buildSet, previewSet, drawFrame, fileToDataUrl, frameIndex, hasRow, ima
 import type { GameState, Moment, Pet, Postcard, Result } from './types';
 
 type Kid = Node | string | number | null | undefined | false;
+// 每个位置有自己的画布，避免把场景和别的按钮仍在使用的缓存节点移走。
+function iconNode(symbol: string, id?: string): HTMLCanvasElement | string {
+  const tile = pixelIcon(symbol, id);
+  if (!tile) return symbol;
+  const cv = tile.cloneNode(false) as HTMLCanvasElement;
+  cv.className = 'pixel-icon';
+  cv.setAttribute('role', 'img');
+  cv.setAttribute('aria-label', symbol);
+  cv.textContent = symbol;
+  cv.getContext('2d')!.drawImage(tile, 0, 0);
+  return cv;
+}
+
+function appendLabel(el: HTMLElement, label: string) {
+  let start = 0;
+  for (const match of label.matchAll(/[\p{Extended_Pictographic}♡]\ufe0f?/gu)) {
+    const icon = iconNode(match[0]);
+    if (typeof icon === 'string') continue;
+    if (match.index! > start) el.append(label.slice(start, match.index));
+    el.append(icon);
+    start = match.index! + match[0].length;
+  }
+  if (start < label.length) el.append(label.slice(start));
+}
+
+function setLabel(el: HTMLElement, label: string) {
+  if (el.textContent === label) return;
+  el.replaceChildren();
+  appendLabel(el, label);
+}
+
 function h(tag: string, attrs: Record<string, any> | null = null, ...kids: (Kid | Kid[])[]): HTMLElement {
   const el = document.createElement(tag);
   if (attrs) for (const k in attrs) {
@@ -39,7 +72,10 @@ function h(tag: string, attrs: Record<string, any> | null = null, ...kids: (Kid 
     else if (k === 'value') (el as any).value = v;
     else el.setAttribute(k, String(v));
   }
-  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+  for (const kid of kids.flat()) {
+    if (kid instanceof Node) el.append(kid);
+    else if (typeof kid === 'string' || typeof kid === 'number') appendLabel(el, String(kid));
+  }
   return el;
 }
 
@@ -215,7 +251,7 @@ export class UI {
   private stripSig = ''; private hudMenu: HTMLElement | null = null;
   private updateHud() {
     const s = this.game.state;
-    this.hudFish.textContent = `🐟 ${s.fish}`;
+    setLabel(this.hudFish, `🐟 ${s.fish}`);
     this.hudCheck.classList.toggle('hot', sim.canCheckin(s));
     this.hudCheck.textContent = sim.canCheckin(s) ? '签到' : '已签到';
     // 任务：有能领的奖励时变成高亮；引导期间显示进度
@@ -241,7 +277,7 @@ export class UI {
   private updateHudLive() {
     const s = this.game.state; const low = CONFIG.stats.lowThreshold;
     this.hudSeason.style.display = s.settings.showSeason ? '' : 'none';
-    if (s.settings.showSeason) { const t = this.seasonLine(); if (this.hudSeason.textContent !== t) this.hudSeason.textContent = t; }
+    if (s.settings.showSeason) { const t = this.seasonLine(); setLabel(this.hudSeason, t); }
     this.hudCheck.classList.toggle('hot', sim.canCheckin(s));
     for (const chip of this.strip.children as any as HTMLElement[]) {
       const p = this.game.pet(chip.dataset.pet!); const dot = chip.querySelector('.dot') as HTMLElement; if (!p) continue;
@@ -268,7 +304,7 @@ export class UI {
       this.scrim = h('div', { class: 'scrim', onclick: (e: Event) => { if (e.target === this.scrim && performance.now() - this.openedAt > 400) this.close(); } }, panel);
       this.root.append(this.scrim);
     }
-    this.scrim.querySelector('h2')!.textContent = sheet.title;
+    setLabel(this.scrim.querySelector('h2')!, sheet.title);
     this.body!.scrollTop = 0;
     this.refresh(true);
   }
@@ -524,7 +560,7 @@ export class UI {
       const sizes = m.petIds.map((id) => { const p = s.pets.find((x) => x.id === id); return p ? sim.bodySize(p) : 0.85; });
       if (m.extra && NEIGHBORS[m.extra]) sizes.push(NEIGHBORS[m.extra].size);
       const zone = MOMENTS[m.kind]?.zone; const decor = s.decor.filter((d) => d.zone === zone);
-      cv = renderMoment(m, m.sprites.map((id) => this.game.sprites.get(id)), { guest, sizes, decor, skin: (k) => sim.skinOf(s, k), room: sim.roomOf(s) });
+      cv = renderMoment(m, m.sprites.map((id) => this.game.sprites.get(id)), { assets: this.game.assets, guest, sizes, decor, skin: (k) => sim.skinOf(s, k), room: sim.roomOf(s) });
       if (this.momentCache.size > 80) this.momentCache.clear(); this.momentCache.set(key, cv);
     }
     return cv;
@@ -536,7 +572,7 @@ export class UI {
     let cv = this.momentCache.get(key);
     if (!cv && f && p) {
       const nb = kind === 'friend' && f.extra ? NEIGHBORS[f.extra] : undefined;
-      cv = renderMoment({ kind: 'first_' + kind, season: f.season, time: f.time }, [this.game.sprites.get(p.spriteId)], { guest: nb ? this.game.sprites.get(nb.look) : undefined, sizes: nb ? [f.size, nb.size] : [f.size], decor: s.decor.filter((d) => d.zone === zone), skin: (k) => sim.skinOf(s, k), room: sim.roomOf(s) });
+      cv = renderMoment({ kind: 'first_' + kind, season: f.season, time: f.time }, [this.game.sprites.get(p.spriteId)], { assets: this.game.assets, guest: nb ? this.game.sprites.get(nb.look) : undefined, sizes: nb ? [f.size, nb.size] : [f.size], decor: s.decor.filter((d) => d.zone === zone), skin: (k) => sim.skinOf(s, k), room: sim.roomOf(s) });
       if (this.momentCache.size > 80) this.momentCache.clear(); this.momentCache.set(key, cv);
     }
     return cv ?? (h('canvas', { width: 480, height: 640 }) as HTMLCanvasElement);
@@ -580,8 +616,8 @@ export class UI {
       const lying = s.finds.filter((f) => SEASON_FINDS[f.kind]).length;
       return [h('div', { class: 'card center' }, h('b', { style: 'font-size:18px' }, ev.name), h('div', { class: 'soft' }, `${SEASON_NAMES[ev.season]}天还有 ${info.daysLeft} 天`)),
         h('p', { class: 'soft' }, `这一季，院子里每隔一阵会冒出三种小东西。每种捡够 ${ev.need} 个就算完成，换季后重新开始。`),
-        h('div', { class: 'card' }, ev.items.map((it) => h('div', { class: 'item' }, h('span', { class: 'ico' }, it.icon), h('div', { class: 'txt' }, h('b', null, it.name), h('div', { class: 'fbar' }, h('i', { style: `width:${(it.have / ev.need) * 100}%` }))), h('span', { class: 'soft' }, `${it.have} / ${ev.need}`)))),
-        h('div', { class: 'card' }, h('div', { class: 'item' }, h('span', { class: 'ico' }, ev.rewardNew ? reward?.icon ?? '🎁' : '🐟'), h('div', { class: 'txt' }, h('b', null, ev.done ? '这一季已经完成' : '完成的奖励'),
+        h('div', { class: 'card' }, ev.items.map((it) => h('div', { class: 'item' }, h('span', { class: 'ico' }, iconNode(it.icon, it.id)), h('div', { class: 'txt' }, h('b', null, it.name), h('div', { class: 'fbar' }, h('i', { style: `width:${(it.have / ev.need) * 100}%` }))), h('span', { class: 'soft' }, `${it.have} / ${ev.need}`)))),
+        h('div', { class: 'card' }, h('div', { class: 'item' }, h('span', { class: 'ico' }, ev.rewardNew ? iconNode(reward?.icon ?? '🎁', ev.reward) : '🐟'), h('div', { class: 'txt' }, h('b', null, ev.done ? '这一季已经完成' : '完成的奖励'),
           h('span', { class: 'soft' }, `小鱼干 +${ev.fish}` + (ev.rewardNew ? `，这一季限定的装饰「${reward?.name ?? ''}」` : `（「${reward?.name ?? ''}」以前已经拿到了）`))))),
         ev.done ? null : h('p', { class: 'soft' }, lying ? `院子里现在有 ${lying} 样等着捡。` : '院子里现在没有，过一会儿再来看看。'),
         ev.done || !lying ? null : h('p', null, h('button', { class: 'btn primary block', onclick: () => { this.close(); this.scene.scrollToZone(ZONES.findIndex((z) => z.id === 'garden')); } }, '去院子')),
@@ -602,7 +638,7 @@ export class UI {
           h('div', { class: 'pethead' }, set ? this.petAnim(set, () => (here ? 'happy' : 'sit')) : null, h('div', { style: 'flex:1;min-width:0' },
             h('b', { style: 'font-size:18px' }, nb.name, h('span', { class: 'soft' }, `  ${nb.home}` + (here ? ' · 正在你家' : ''))), h('p', { class: 'soft' }, nb.desc),
             h('div', { class: 'bar' }, h('span', null, friend ? '朋友' : '熟悉'), h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${(bond / NB.best) * 100}%;background:${friend ? 'var(--coral)' : 'var(--mustard)'}` })), h('span', { class: 'num' }, String(Math.round(bond)))),
-            keeps.length ? h('p', { class: 'soft' }, '它留下的：', keeps.map(([k, n]) => `${FIND_KINDS[k].icon} ×${n}`).join('  ')) : null)),
+            keeps.length ? h('p', { class: 'soft' }, '它留下的：', keeps.flatMap(([k, n]) => [iconNode(FIND_KINDS[k].icon, k), ` ×${n}  `])) : null)),
           friend
             ? h('div', { class: 'seg' }, h('span', { class: 'soft', style: 'align-self:center' }, `去它家玩 ${Math.round(NB.outing / MIN)} 分钟：`), home.length ? home.map((p) => h('button', { class: 'chip', disabled: here, onclick: () => { const r = this.game.act((st) => sim.visitNeighbor(st, p.id, id)); this.say(r); sfx(r.ok ? 'door' : 'error'); } }, p.name)) : h('span', { class: 'soft', style: 'align-self:center' }, '家里现在没有能出门的宠物'))
             : h('p', { class: 'soft' }, `再熟 ${Math.ceil(NB.friendAt - bond)} 点就是朋友了（它每来一次 +${NB.bondPerVisit}，和一只宠物玩一次 +${NB.bondPerPlay}）。`)));
@@ -631,7 +667,7 @@ export class UI {
         out.push(h('p', null, h('button', { class: 'btn primary block', onclick: () => answer(true) }, '收下，谢谢')));
       } else if (v.kind === 'trade') {
         const sv = v.gives && v.gives !== 'fish' ? SOUVENIRS[v.gives] : null; const have = sim.count(s, v.wants!);
-        out.push(h('div', { class: 'card' }, h('div', { class: 'item' }, h('span', { class: 'ico' }, sv ? sv.icon : '🐟'), h('div', { class: 'txt' }, h('b', null, `想用一件东西换你的${name(v.wants!)}`),
+        out.push(h('div', { class: 'card' }, h('div', { class: 'item' }, h('span', { class: 'ico' }, sv ? iconNode(sv.icon, v.gives ?? undefined) : '🐟'), h('div', { class: 'txt' }, h('b', null, `想用一件东西换你的${name(v.wants!)}`),
           h('span', { class: 'soft' }, sv ? `它带来的是稀有纪念品「${sv.name}」：${sv.desc}` : `它带来的是 ${CONFIG.visitors.tradeFallbackFish} 小鱼干`), h('span', { class: 'soft' }, `家里现在有 ${have} 份${name(v.wants!)}`)))));
         out.push(h('div', { class: 'grid2' }, h('button', { class: 'btn primary', disabled: have < 1, onclick: () => answer(true) }, have < 1 ? `没有${name(v.wants!)}` : '换'), h('button', { class: 'btn', onclick: () => answer(false) }, '这次不换')));
         if (have < 1) out.push(h('p', { class: 'soft' }, '可以先去商店买，它走之前回来换。'));
@@ -881,7 +917,7 @@ export class UI {
 
   private cardCanvas(card: Postcard) {
     let cv = this.cardCache.get(card.id);
-    if (!cv) { cv = renderPostcard(card, card.petIds.map((id) => this.game.spriteOf(this.game.pet(id))), this.game.assets.get(`postcard.${card.destId}`), !!this.game.state.dev.debugBoxes && this.game.state.dev.enabled); this.cardCache.set(card.id, cv); }
+    if (!cv) { cv = renderPostcard(card, card.petIds.map((id) => this.game.spriteOf(this.game.pet(id))), this.game.assets.get(`postcard.${card.destId}`), !!this.game.state.dev.debugBoxes && this.game.state.dev.enabled, this.game.assets.theme === 'pixel'); this.cardCache.set(card.id, cv); }
     return cv;
   }
   private cardCopy(card: Postcard) {
@@ -905,7 +941,7 @@ export class UI {
     if (brief || card.kind === 'letter') return out;
     const sv = card.souvenir ? SOUVENIRS[card.souvenir] : null;
     out.push(h('div', { class: 'card', style: 'margin-top:12px' },
-      h('div', { class: 'item' }, h('span', { class: 'ico' }, sv ? sv.icon : '·'), h('div', { class: 'txt' }, h('b', null, sv ? `带回纪念品：${sv.name}` : '这次没带回纪念品'), h('span', { class: 'soft' }, sv ? '已经摆进收藏柜' : '心情好、带对行李，更容易带回来'))),
+      h('div', { class: 'item' }, h('span', { class: 'ico' }, sv ? iconNode(sv.icon, card.souvenir ?? undefined) : '·'), h('div', { class: 'txt' }, h('b', null, sv ? `带回纪念品：${sv.name}` : '这次没带回纪念品'), h('span', { class: 'soft' }, sv ? '已经摆进收藏柜' : '心情好、带对行李，更容易带回来'))),
       card.sold.length + card.unsold.length ? h('div', { class: 'item' }, h('span', { class: 'ico' }, '🐟'), h('div', { class: 'txt' }, h('b', null, `卖货收入 +${card.income}`), h('span', { class: 'soft' }, `卖掉 ${card.sold.length} 件` + (card.unsold.length ? `，${card.unsold.length} 件没卖掉，带回来了` : '')))) : null));
     return out;
   }
@@ -996,7 +1032,7 @@ export class UI {
         h('div', { class: 'card center' }, h('b', { style: 'font-size:22px' }, `${sim.souvenirTotal(s)} / ${Object.keys(SOUVENIRS).length}`), h('div', { class: 'soft' }, '纪念品')))];
       out.push(h('p', { class: 'soft' }, '同一个地方，四季和白天、傍晚、夜晚拍出来的明信片颜色都不一样，一共 12 种。删掉明信片不会丢图鉴记录。'));
       out.push(h('h3', null, '里程碑'));
-      out.push(h('div', { class: 'card' }, ms.map((m) => h('div', { class: 'item' + (m.claimed ? ' dim' : '') }, h('span', { class: 'ico' }, m.decor ? SPECIAL_DECOR[m.decor].icon : '🐟'),
+      out.push(h('div', { class: 'card' }, ms.map((m) => h('div', { class: 'item' + (m.claimed ? ' dim' : '') }, h('span', { class: 'ico' }, m.decor ? iconNode(SPECIAL_DECOR[m.decor].icon, m.decor) : '🐟'),
         h('div', { class: 'txt' }, h('b', null, `${m.kind === 'variants' ? '明信片变体' : '纪念品'} ${Math.min(m.have, m.need)} / ${m.need}`), h('span', { class: 'soft' }, `小鱼干 +${m.fish}` + (m.decor ? `，特殊装饰「${SPECIAL_DECOR[m.decor].name}」` : '') + (m.skin ? `，一款家具皮肤（${SKINS.find((k) => k.id === m.skin![1])?.name ?? ''}）` : '')),
           h('div', { class: 'fbar' }, h('i', { style: `width:${Math.min(1, m.have / m.need) * 100}%` }))),
         h('button', { class: 'btn small' + (m.ready ? ' primary' : ''), disabled: !m.ready, onclick: () => { const r = this.game.act((st) => sim.claimMilestone(st, m.id)); this.say(r); sfx(r.ok ? 'checkin' : 'error'); } }, m.claimed ? '已领' : m.ready ? '领取' : '未达成')))));
@@ -1006,7 +1042,7 @@ export class UI {
         out.push(h('div', { class: 'card' },
           h('div', { class: 'vgrid' }, h('span'), TIME_IDS.map((t) => h('span', { class: 'soft' }, TIME_NAMES[t])),
             SEASON_IDS.flatMap((se) => [h('span', { class: 'soft' }, SEASON_NAMES[se]), ...TIME_IDS.map((t) => { const on = got.includes(sim.variantKey(se, t)); return h('i', { class: on ? 'on' : '', style: on ? `background:${CONFIG.cardTint.season[se].color};filter:brightness(${t === 'night' ? 0.55 : t === 'dusk' ? 0.85 : 1})` : '' }, on ? '✓' : ''); })])),
-          h('div', { class: 'row', style: 'margin-top:10px' }, d.souvenirs.map((id) => { const have = !!s.souvenirs[id]; return h('span', { class: 'tagchip' + (SOUVENIRS[id].rare ? ' rare' : ''), style: have ? '' : 'opacity:.45' }, have ? `${SOUVENIRS[id].icon} ${SOUVENIRS[id].name}` : '？ 还没带回来'); }))));
+          h('div', { class: 'row', style: 'margin-top:10px' }, d.souvenirs.map((id) => { const have = !!s.souvenirs[id]; return h('span', { class: 'tagchip' + (SOUVENIRS[id].rare ? ' rare' : ''), style: have ? '' : 'opacity:.45' }, have ? [iconNode(SOUVENIRS[id].icon, id), ` ${SOUVENIRS[id].name}`] : '？ 还没带回来'); }))));
       }
       return out;
     } });
@@ -1051,7 +1087,7 @@ export class UI {
       out.push(h('div', { class: 'card' }, all.map(([k, def]) => {
         const t = s.treasures[k]; const who = t ? s.pets.find((p) => p.id === t.petId)?.name : '';
         const when = t ? new Date(t.first) : null;
-        return h('div', { class: 'item' + (t ? '' : ' dim') }, h('span', { class: 'ico' }, t ? def.icon : '？'),
+        return h('div', { class: 'item' + (t ? '' : ' dim') }, h('span', { class: 'ico' }, t ? iconNode(def.icon, k) : '？'),
           h('div', { class: 'txt' }, h('b', null, t ? def.name : '还没收到', def.rare ? h('span', { class: 'tagchip rare' }, '能摆出来') : def.season ? h('span', { class: 'tagchip' }, SEASON_NAMES[def.season]) : null),
             t ? h('span', { class: 'soft' }, `${def.desc}　第一次是${who ? who + '在' : ''}${when!.getMonth() + 1} 月 ${when!.getDate()} 日叼回来的` + (t.n > 1 ? `，一共 ${t.n} 次` : '')) : null));
       })));
@@ -1067,7 +1103,7 @@ export class UI {
         out.push(h('h3', null, `${d.name} · ${d.country}`));
         out.push(h('div', { class: 'card' }, d.souvenirs.map((id) => {
           const def = SOUVENIRS[id]; const have = !!s.souvenirs[id]; const on = shown.includes(id);
-          return h('div', { class: 'item' + (have ? '' : ' dim') }, h('span', { class: 'ico' }, have ? def.icon : '？'),
+          return h('div', { class: 'item' + (have ? '' : ' dim') }, h('span', { class: 'ico' }, have ? iconNode(def.icon, id) : '？'),
             h('div', { class: 'txt' }, h('b', null, have ? def.name : '还没带回来', h('span', { class: 'tagchip' + (def.rare ? ' rare' : '') }, def.rare ? '稀有' : '普通')), have ? h('span', { class: 'soft' }, def.desc) : null),
             have ? h('button', { class: 'btn small' + (on ? ' on' : ''), onclick: () => { const r = this.game.act((st) => sim.toggleDisplaySouvenir(st, id)); if (!r.ok) this.say(r); sfx(r.ok ? 'click' : 'error'); } }, on ? '摆着' : '摆出来') : null);
         })));
@@ -1102,7 +1138,8 @@ export class UI {
       const batch = kind === 'fishing' ? sim.pondBatches(this.game.state)[0] : undefined;
       if (kind === 'fishing' && !batch) { this.mini = { kind, petId, game: null, result: '鱼塘里没有能捞的鱼了，先放鱼苗' }; return; }
       const done = (n: number) => { const r = this.game.act((st) => kind === 'wand' ? sim.finishWand(st, petId, n) : sim.finishFishing(st, petId, n, batch?.slot)); sfx(r.ok && n ? 'coin' : 'click'); if (this.mini) { this.mini.result = r.msg ?? ''; this.mini.game = null; } this.refresh(true); };
-      this.mini = { kind, petId, game: kind === 'wand' ? wandGame(set, p.name, done, this.wandNote()) : fishingGame(set, p.name, done, batch!.ripe, this.fishNote(batch!.ripe)), result: null };
+      const art = { assets: this.game.assets, room: sim.roomOf(this.game.state), skin: (k: string) => sim.skinOf(this.game.state, k) };
+      this.mini = { kind, petId, game: kind === 'wand' ? wandGame(set, p.name, done, this.wandNote(), art) : fishingGame(set, p.name, done, batch!.ripe, this.fishNote(batch!.ripe), art), result: null };
     };
     start();
     // 房间里的这只猫也跟着：逗猫棒就在原地陪你玩，捞鱼就跑去鱼塘边，面板关了才去做别的
@@ -1162,7 +1199,7 @@ export class UI {
   openShop() {
     this.open({ title: '商店', render: () => {
       const s = this.game.state;
-      const row = (id: string, icon: string, name: string, desc: string, price: number, owned?: boolean) => h('div', { class: 'item' }, h('span', { class: 'ico' }, icon),
+      const row = (id: string, icon: string, name: string, desc: string, price: number, owned?: boolean) => h('div', { class: 'item' }, h('span', { class: 'ico' }, iconNode(icon, id)),
         h('div', { class: 'txt' }, h('b', null, name, owned === undefined ? h('span', { class: 'soft' }, `  有 ${sim.count(s, id)}`) : null), h('span', { class: 'soft' }, desc)),
         h('button', { class: 'btn small' + (owned ? '' : ' primary'), disabled: owned || s.fish < price, onclick: () => { const r = this.game.act((st) => sim.buy(st, id)); this.say(r); sfx(r.ok ? 'buy' : 'error'); } }, owned ? '已拥有' : `🐟 ${price}`));
       return [h('p', null, `你有 🐟 ${s.fish} 小鱼干`),
@@ -1174,7 +1211,7 @@ export class UI {
         h('h3', null, '家里的东西（买一次就一直在）'), h('div', { class: 'card' }, GEAR.map((g) => row(g.id, g.icon, g.name, g.desc, g.price, !!s.owned[g.id]))),
         h('h3', null, '房间装饰（买了到「布置房间」里摆）'),
         h('div', { class: 'card' }, Object.entries(DECOR).filter(([, d]) => !d.special).map(([k, d]) => { const n = sim.decorCount(s, k); const full = n >= CONFIG.decor.maxPerKind;
-          return h('div', { class: 'item' }, h('span', { class: 'ico' }, d.icon), h('div', { class: 'txt' }, h('b', null, d.name), h('span', { class: 'soft' }, `${d.desc}${n ? ` · 已有 ${n} 件` : ''}`)),
+          return h('div', { class: 'item' }, h('span', { class: 'ico' }, iconNode(d.icon, k)), h('div', { class: 'txt' }, h('b', null, d.name), h('span', { class: 'soft' }, `${d.desc}${n ? ` · 已有 ${n} 件` : ''}`)),
             h('button', { class: 'btn small', disabled: full || s.fish < d.price, onclick: () => { const r = this.game.act((st) => sim.buyDecor(st, k)); this.say(r); sfx(r.ok ? 'buy' : 'error'); } }, full ? '买满了' : `🐟 ${d.price}`)); })),
         h('h3', null, '房间风格（整套背景一起换）'),
         h('div', { class: 'card' }, ROOM_THEMES.filter((r) => r.price > 0).map((r) => { const own = sim.ownsRoom(s, r.id);
@@ -1189,7 +1226,12 @@ export class UI {
 
   openMenu() {
     this.open({ title: '菜单', render: () => {
-      const s = this.game.state; const btn = (label: string, fn: () => void, cls = '') => h('button', { class: 'btn' + (cls ? ' ' + cls : ''), onclick: fn }, label);
+      const s = this.game.state;
+      const pictures: Record<string, string> = { 猫的日记: '📔', 相册: 'album', 收藏: '🏆', 家庭成员: 'family', 出门: '🧳', 布置房间: 'decorate', 鱼塘: 'fishpond', 邻居: 'neighbor', 季节活动: '🌸' };
+      const btn = (label: string, fn: () => void, cls = '') => {
+        const pic = pictures[label] && iconNode('', pictures[label]);
+        return h('button', { class: 'btn' + (cls ? ' ' + cls : '') + (pic ? ' menu-art' : ''), onclick: fn }, pic, label);
+      };
       return [
         h('div', { class: 'menu-sec' }, '回忆'),
         h('div', { class: 'grid3' },
@@ -1348,16 +1390,8 @@ export class UI {
     if (!this.previews.has(spriteId)) {
       if (this.previews.size > 8) this.previews.clear();
       const color = spriteId.startsWith('default:') ? spriteId.slice(8) : spriteId;
-      const pic = this.game.assets.get('pet.' + color);
-      if (pic && this.game.assets.isPixel(pic)) {
-        // 领养面板只播放首行待机动作。
-        const row = document.createElement('canvas');
-        row.width = SPRITE.cell * SPRITE.framesPerRow; row.height = SPRITE.cell;
-        const ctx = row.getContext('2d')!;
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(pic, 0, 0, pic.width, pic.width / SPRITE.framesPerRow, 0, 0, row.width, row.height);
-        this.previews.set(spriteId, previewSet(row));
-      } else this.previews.set(spriteId, previewSet(drawDefaultSheet(color)));
+      const idle = pixelCat(this.game.assets, spriteId, 'idle');
+      this.previews.set(spriteId, idle ? previewSet(idle, true) : previewSet(drawDefaultSheet(color)));
     }
     return this.previews.get(spriteId)!;
   }
@@ -1508,7 +1542,7 @@ export class UI {
     const s = this.game.state; const now = performance.now();
     const card = this.backCard && now < this.backCard.until ? s.postcards.find((c) => c.id === this.backCard!.id) : undefined;
     const pet = this.game.pet(this.backPet);
-    drawBackScreen(ctx, t, { state: s, pet, set: this.game.spriteOf(pet), happy: now < this.backHappy, mode: this.backMode, setOf: (p) => this.game.spriteOf(p) ?? undefined, doing: (p) => this.scene.doingOf(p.id),
+    drawBackScreen(ctx, t, { assets: this.game.assets, state: s, pet, set: this.game.spriteOf(pet), happy: now < this.backHappy, mode: this.backMode, setOf: (p) => this.game.spriteOf(p) ?? undefined, doing: (p) => this.scene.doingOf(p.id),
       card: card ? { image: this.cardCanvas(card), text: `${card.petIds.map((id) => this.game.pet(id)?.name).join(' 和 ')}从${DESTS.find((d) => d.id === card.destId)?.name ?? ''}回来了` } : null });
   }
 
@@ -1699,7 +1733,7 @@ export class UI {
         const r = this.game.act((st) => sim.placeDecor(st, it.id, spot.zone, spot.x, spot.y));
         if (!r.ok) { this.say(r); sfx('error'); return; }
         sfx('open'); this.scene.selectDecor(it.id); this.renderDecorBar();
-      } }, `${DECOR[k].icon} ${DECOR[k].name}` + (stored.filter((d) => d.kind === k).length > 1 ? ` ×${stored.filter((d) => d.kind === k).length}` : '')))
+      } }, iconNode(DECOR[k].icon, k), ` ${DECOR[k].name}` + (stored.filter((d) => d.kind === k).length > 1 ? ` ×${stored.filter((d) => d.kind === k).length}` : '')))
         : h('span', { class: 'soft' }, s.decor.length ? '装饰都摆出来了。商店里还有别的。' : '还没有装饰。到商店的「房间装饰」里买。'))].filter(Boolean) as HTMLElement[]));
   }
 

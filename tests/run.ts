@@ -1,4 +1,6 @@
 // 规则和存档的自动检查。运行：npm test
+import './pixelIcons';
+import './pixelCats';
 import { readFileSync, readdirSync } from 'node:fs';
 import { ZONES, MOMENTS, VISITORS, QUESTS, NEIGHBORS, SEASON_EVENTS, SEASON_FINDS, CONFIG, DAY, DECOR, DESTS, FUR_COLORS, GEAR, HOUR, MIN, ROOM_THEMES, SKIN_PRICE, SKIN_SIZE, SKINNABLE, SKINS, SOUVENIRS, decodeLook, encodeLook, skinSize } from '../src/config';
 import { SPRITE, SEASON_IDS } from '../src/config';
