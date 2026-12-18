@@ -17,7 +17,7 @@ import * as sim from './sim';
 import { lampShadow, lightAt, lightDir, lightMap, sunShadow, type Light, type LightSource, type Occluder } from './light';
 import { extraFrame, frameIndex, rowFor } from './sprites';
 
-export type ObjectKind = 'neighbor' | 'find' | 'gift' | 'ladder' | 'deckEdge' | 'hooks' | 'umbrella' | 'kitchenWindow' | 'bedroomWindow' | 'kitchenShelf' | 'mirror' | 'bathShelf' | 'towel' | 'shelfRack' | 'chair' | 'tree' | 'fence' | 'door' | 'bowl' | 'tub' | 'bed' | 'cabinet' | 'album' | 'pond' | 'scratcher' | 'feeder' | 'ball' | 'sofa' | 'counter' | 'nightstand' | 'bedlamp' | 'pendantDoor' | 'pendantShelf' | 'cattree' | 'npc' | 'visitor';
+export type ObjectKind = 'neighbor' | 'find' | 'gift' | 'tunnel' | 'ladder' | 'deckEdge' | 'hooks' | 'umbrella' | 'kitchenWindow' | 'bedroomWindow' | 'kitchenShelf' | 'mirror' | 'bathShelf' | 'towel' | 'shelfRack' | 'chair' | 'tree' | 'fence' | 'door' | 'bowl' | 'tub' | 'bed' | 'cabinet' | 'album' | 'pond' | 'scratcher' | 'feeder' | 'ball' | 'sofa' | 'counter' | 'nightstand' | 'bedlamp' | 'pendantDoor' | 'pendantShelf' | 'cattree' | 'npc' | 'visitor';
 
 /** 家具的位置：每件家具能同时容纳几只、各自在哪、脸朝哪边。
  *  有位置才过去，位置满了就不去挤，所以不会重叠，也不会互相打断。
@@ -124,6 +124,7 @@ const ADULT_MAX = CONFIG.growth.adultSize.m[1];
 const PET_BASE = (CONFIG.room.petHeightOfDoor * CONFIG.room.doorHeight) / (SPRITE.cell * CONFIG.room.petCellFill);
 
 interface Actor {
+  tunnelMask?: Graphics;
   id: string; root: Container; sprite: Sprite; tag: Container; tagText: Text; fx: Graphics;
   /** x = 左右，y = 前后（脚底在地板带里的位置）；tx、ty = 要走去哪 */
   x: number; y: number; lane: number; tx: number; ty: number; dir: 1 | -1; action: ActionName; t0: number; until: number;
@@ -463,6 +464,13 @@ export class Scene {
       if (this.editMode) continue;
 
       const left = sp.x - sp.width / 2, top = sp.y - sp.height;
+      // 像素隧道的洞口透明。内衬挡住路过的猫，钻进隧道的猫仍在内衬前。
+      if (kind === 'tunnel' && src && this.assets.isPixel(src)) {
+        const lining = new Graphics().ellipse(left + sp.width * 0.84, top + sp.height * 0.5,
+          sp.width * 0.143, sp.height * 0.438).fill(0x63263a);
+        lining.eventMode = 'none';
+        this.addSorted(lining, pos.y - 0.01);
+      }
       if (kind === 'cabinet') sim.shownSouvenirs(s).forEach((id, i) => {
         const t = new Text({ text: SOUVENIRS[id]?.icon ?? '?', style: { fontSize: 30 } });
         t.anchor.set(0.5); t.position.set(left + sp.width * (0.26 + (i % 3) * 0.24), top + sp.height * (0.2 + Math.floor(i / 3) * 0.307));
@@ -1229,6 +1237,10 @@ export class Scene {
   private perchSpot(kind: string, slot: number, sc: number): { x: number; y: number; z: number } | null {
     const A = this.anchor(kind), st = STATIONS[kind]?.[slot]; if (!A || !st?.perch) return null;
     const art = (this.objSprites.get(kind) as any)?.art;
+    if (kind === 'tunnel' && this.assets.isPixel(art)) {
+      // 以洞口为中心，对齐猫脸而非整张精灵图。
+      return { x: A.x + A.w * 0.34 - 45 * sc, y: A.y - A.h * 0.5 + 86 * sc, z: A.y + 0.1 };
+    }
     if (kind === 'tub') {
       const from = this.assets.isPixel(art) ? PIXEL_ART.tubFront : ASSETS.objects.tub.frontFrom ?? 0.2;
       const rim = A.y - A.h * (1 - from);
@@ -2029,6 +2041,11 @@ export class Scene {
 
       // 画在哪：平时在地板上；在家具上就用家具的落脚点；跳上跳下时沿一条弧线过去
       let px = a.x, py = a.y, z = a.y, tilt = 0; let shown: ActionName = a.action;
+      // 侧面进食时嘴要露在碗沿前，第三个位置仍在碗后。
+      if (set.pixel && shown === 'eat' && a.station === 'bowl' && a.slot < 2) {
+        const bowl = this.objSprites.get('bowl');
+        if (bowl) z = Math.max(z, bowl.y + 0.1);
+      }
       const on = a.hop ?? a.perch; const spot = on ? this.perchSpot(on.kind, on.slot, sc) : null;
       if (a.hop && spot) {
         const t0 = Math.min(1, (this.now - a.hop.t0) / HOP_MS), t = a.hop.up ? t0 : 1 - t0, e = t * t * (3 - 2 * t);
@@ -2053,6 +2070,18 @@ export class Scene {
       a.sprite.scale.set(sc * a.dir, sc); a.sprite.rotation = a.roof && a.action === 'walk' ? tilt : a.roof ? tilt * 0.5 : 0; // 斜坡上跟着坡度歪
       a.sprite.alpha = weak ? 0.75 : 1;
       a.root.position.set(px, py); a.root.zIndex = z;
+      const tunnel = !a.hop && a.perch?.kind === 'tunnel' && this.objSprites.get('tunnel');
+      if (tunnel && this.assets.isPixel((tunnel as any).art)) {
+        if (!a.tunnelMask) {
+          a.tunnelMask = a.root.addChild(new Graphics().ellipse(0, 0, tunnel.width * 0.143, tunnel.height * 0.438).fill(0xffffff));
+          a.sprite.mask = a.tunnelMask;
+        }
+        a.tunnelMask.position.set(tunnel.x + tunnel.width * 0.34 - px, tunnel.y - tunnel.height * 0.5 - py);
+      } else if (a.tunnelMask) {
+        a.sprite.mask = null;
+        a.tunnelMask.destroy();
+        a.tunnelMask = undefined;
+      }
 
       // 头顶的小提示
       const low = CONFIG.stats.lowThreshold;
@@ -2098,7 +2127,9 @@ export class Scene {
       if (a.action === 'bath') {
         for (let k = 0; k < 7; k++) {
           const ph = (this.now / 900 + k * 0.37) % 1;
-          a.fx.circle(Math.sin(k * 2.4) * 60 * sc * 1.4, -20 - ph * 150 * sc * 1.3 - (k % 3) * 14, 6 + (k % 3) * 4).fill({ color: 0xffffff, alpha: 0.85 * (1 - ph) }).stroke({ width: 2, color: 0x8fc3da, alpha: 1 - ph });
+          const dx = Math.sin(k * 2.4) * 84 * sc;
+          const x = set.pixel ? -a.dir * (12 + Math.abs(dx)) : dx;
+          a.fx.circle(x, -20 - ph * 150 * sc * 1.3 - (k % 3) * 14, 6 + (k % 3) * 4).fill({ color: 0xffffff, alpha: 0.85 * (1 - ph) }).stroke({ width: 2, color: 0x8fc3da, alpha: 1 - ph });
         }
       }
     });
