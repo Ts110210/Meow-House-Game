@@ -6,6 +6,9 @@ import { fileToDataUrl, knockOutWhite, loadImage } from './sprites';
 import { loadPixelIcons } from './art/icons';
 
 export type Pic = HTMLCanvasElement;
+// 皮肤和自定义槽位大多没有内置文件，避免首次打开时逐个发起无效请求。
+declare const __MEOW_IMAGES__: string[];
+const bundled = typeof __MEOW_IMAGES__ === 'undefined' ? null : new Set(__MEOW_IMAGES__);
 export interface Slot { key: string; group: string; name: string; src: string; hint: string; kind: 'room' | 'object' | 'pet' | 'postcard' | 'avatar' }
 
 export const ART_THEME_KEY = 'meow-art-theme';
@@ -131,6 +134,7 @@ export class AssetStore {
     } catch { /* 读不出来就继续找文件 */ }
     const paths = this.theme === 'pixel' && PIXEL_ART.files.has(slot.src) ? [PIXEL_ART.base, ''] : [''];
     for (const prefix of paths) {
+      if (bundled && !bundled.has(prefix + slot.src)) continue;
       try {
         const img = await loadImage(ASSETS.base + prefix + slot.src);
         const pic = this.toCanvas(img, slot, !prefix && this.defaultRemoveWhite(slot), !!prefix);

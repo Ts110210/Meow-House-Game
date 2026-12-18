@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "喵屋 Meow House",
+  "short_name": "喵屋",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffeed0",
+  "theme_color": "#f6e7d2",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/build-offline.mjs",
     "preview": "vite preview --host",
     "test": "tsx tests/run.ts",
     "sim": "tsx tests/sim-report.ts",

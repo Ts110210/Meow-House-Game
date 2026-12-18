@@ -25,6 +25,7 @@ import { canvasToBlob, saveBlob, saveMessage } from './platform/download';
 import { lookFromPhoto } from './lookFromPhoto';
 import { isNative, notifyPermission, notifyStatus, testNotification } from './platform/native';
 import { kv } from './platform/storage';
+import { checkOffline, offline } from './platform/offline';
 import { hoursToText, simulateAll, type SimResult } from './simulate';
 import { buildSet, previewSet, drawFrame, fileToDataUrl, frameIndex, hasRow, imageToAvatar, loadImage, normalizeSheet, type SpriteSet } from './sprites';
 import type { GameState, Moment, Pet, Postcard, Result } from './types';
@@ -1227,6 +1228,14 @@ export class UI {
   openMenu() {
     this.open({ title: '菜单', render: () => {
       const s = this.game.state;
+      const status = h('span', { role: 'status' });
+      const retry = h('button', { class: 'btn small', onclick: () => void checkOffline() }, '重试');
+      const update = () => {
+        if (status.textContent !== offline.status) status.textContent = offline.status;
+        retry.style.display = offline.retry ? '' : 'none';
+      };
+      update();
+      this.live.push(update);
       const pictures: Record<string, string> = { 猫的日记: '📔', 相册: 'album', 收藏: '🏆', 家庭成员: 'family', 出门: '🧳', 布置房间: 'decorate', 鱼塘: 'fishpond', 邻居: 'neighbor', 季节活动: '🌸' };
       const btn = (label: string, fn: () => void, cls = '') => {
         const pic = pictures[label] && iconNode('', pictures[label]);
@@ -1243,6 +1252,7 @@ export class UI {
           btn('家庭成员', () => this.openFamily()), btn('出门', () => { this.scene.scrollToZone(0); this.openDoor(); }), btn('布置房间', () => this.startDecor()),
           btn('鱼塘', () => this.openPond()), btn('邻居', () => this.openNeighbors()), btn('季节活动', () => this.openSeasonEvent())),
         h('p', { style: 'margin-top:18px' }, btn('⚙ 设置', () => this.openSettings(), 'block')),
+        offline.status ? h('div', { class: 'center soft', id: 'offline-status' }, status, ' ', retry) : null,
         h('div', { class: 'ver', onclick: () => {
           if (++this.verTaps >= 5) {
             this.verTaps = 0;

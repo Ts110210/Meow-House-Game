@@ -12,8 +12,13 @@
 <meta name="theme-color" content="#F6E7D2" />
 <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
 <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png" />
+<link rel="manifest" href="./manifest.webmanifest" />
 </head>
 <body>
+<div id="opening" role="status" style="position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:#ffeed0;color:#653e33;font-weight:bold">
+  <img src="./icon-180.png" width="90" height="90" style="image-rendering:pixelated;border-radius:18px" alt="" />
+  喵屋加载中…
+</div>
 <div id="stage"></div>
 <div id="ui"></div>
 <script type="module" src="/src/main.ts"></script>
