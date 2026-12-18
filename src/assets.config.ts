@@ -13,6 +13,8 @@ export const PIXEL_ART = {
   base: 'themes/pixel/',
   files: new Set([
     'room/living.png', 'room/kitchen.png',
+    'room/bath.png', 'objects/tub.png', 'objects/basket.png', 'objects/bathShelf.png',
+    'objects/mirror.png', 'objects/towel.png', 'decor/midrug.png',
     'objects/sofa.png', 'objects/cattree.png', 'objects/scratcher.png', 'objects/ball.png',
     'objects/kitchenShelf.png', 'objects/kitchenWindow.png', 'objects/counter.png', 'objects/feeder.png',
     'objects/bowl.png', 'props/bowl-food.png',
@@ -20,7 +22,9 @@ export const PIXEL_ART = {
     'decor/triopic.png', 'decor/bigrug.png', 'decor/mat.png',
     'pets/orange.png', 'pets/orange-2.png', 'pets/orange-avatar.png',
   ]),
+  tubFront: 0.24,
   perchOnArt: {
+    basket: [[0, 0.35]],
     sofa: [[-0.12, 0.45], [0.19, 0.45]],
     cattree: [[-0.09, 0.88], [0.19, 0.58], [-0.23, 0.34]],
     counter: [[0.08, 0.61]],

@@ -483,7 +483,8 @@ export class Scene {
       });
       // 能钻进去的家具（浴缸、纸箱、洗衣篮、隧道）：前半边单独再画一层，盖在宠物上面，这样宠物看起来是待在里面
       if (def.frontFrom != null && src && !this.editMode) {
-        const base = this.tex(src); const from = def.frontFrom;
+        const base = this.tex(src);
+        const from = this.assets.isPixel(src) && kind === 'tub' ? PIXEL_ART.tubFront : def.frontFrom;
         const front = new Sprite(new Texture({ source: base.source, frame: new Rectangle(0, src.height * from, src.width, src.height * (1 - from)) }));
         front.anchor.set(0.5, 1); front.width = sp.width; front.height = sp.height * (1 - from); front.position.set(sp.x, sp.y); front.visible = false;
         this.addSorted(front, pos.y + 0.2); this.fronts.set(kind, front); // 里面的宠物排在家具和这一层之间
@@ -1227,8 +1228,12 @@ export class Scene {
   /** 跳上去之后脚在哪；z = 排前后用的位置（比家具自己靠前一点点）。浴缸按遮挡线算：下巴大约在浴缸边沿 */
   private perchSpot(kind: string, slot: number, sc: number): { x: number; y: number; z: number } | null {
     const A = this.anchor(kind), st = STATIONS[kind]?.[slot]; if (!A || !st?.perch) return null;
-    if (kind === 'tub') { const rim = A.y - A.h * (1 - (ASSETS.objects.tub.frontFrom ?? 0.2)); return { x: A.x + st.dx * (A.w / 260), y: rim + (0.9 * 256 - 152) * sc, z: A.y + 0.1 }; }
     const art = (this.objSprites.get(kind) as any)?.art;
+    if (kind === 'tub') {
+      const from = this.assets.isPixel(art) ? PIXEL_ART.tubFront : ASSETS.objects.tub.frontFrom ?? 0.2;
+      const rim = A.y - A.h * (1 - from);
+      return { x: A.x + st.dx * (A.w / 260), y: rim + (0.9 * 256 - 152) * sc, z: A.y + 0.1 };
+    }
     const spot = (this.assets.isPixel(art) ? PIXEL_ART : ASSETS).perchOnArt[kind]?.[slot];
     const [u, v] = spot && this.assets.isBundled(`object.${kind}`, art) ? spot : st.perch;
     return { x: A.x + u * A.w, y: A.y - v * A.h, z: st.inside ? A.y + 0.1 : A.y + 0.3 + slot * 0.01 };
