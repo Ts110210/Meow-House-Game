@@ -1,5 +1,5 @@
 // 规则和存档的自动检查。运行：npm test
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { ZONES, MOMENTS, VISITORS, QUESTS, NEIGHBORS, SEASON_EVENTS, SEASON_FINDS, CONFIG, DAY, DECOR, DESTS, FUR_COLORS, GEAR, HOUR, MIN, ROOM_THEMES, SKIN_PRICE, SKIN_SIZE, SKINNABLE, SKINS, SOUVENIRS, decodeLook, encodeLook, skinSize } from '../src/config';
 import { SPRITE, SEASON_IDS } from '../src/config';
 import { ASSETS, PIXEL_ART, resolveArtTheme } from '../src/assets.config';
@@ -46,25 +46,32 @@ console.log('内置水粉素材');
   check('橘猫精灵图覆盖整套动作', w === SPRITE.cell * SPRITE.framesPerRow && h === SPRITE.cell * SPRITE.rows.length && w2 === w && h2 === SPRITE.cell * SPRITE.rows2.length);
   check('饭碗和猫粮叠图尺寸相同', sizes.get(ASSETS.objects.bowl.src)?.join() === sizes.get(ASSETS.props.bowlFood.src)?.join());
 
-  console.log('作者调试画风');
-  check('无设置、未知选项沿用本机素材', resolveArtTheme(true, null, null) === 'auto' && resolveArtTheme(true, 'bad', '1') === 'auto');
+  console.log('画风主题');
+  check('无设置、未知选项使用像素', resolveArtTheme(false, null, null) === 'pixel' && resolveArtTheme(true, 'bad', '1') === 'pixel');
   check('旧版预览保留水粉，手动恢复后不再读取旧开关', resolveArtTheme(false, null, '1') === 'gouache'
-    && resolveArtTheme(true, 'auto', '1') === 'auto' && resolveArtTheme(true, null, '0') === 'auto');
-  for (const id of ['pixel', 'gouache']) {
-    check('只有开发者模式应用 ' + id, resolveArtTheme(true, id, '1') === id && resolveArtTheme(false, id, null) === 'auto');
+    && resolveArtTheme(true, 'auto', '1') === 'auto' && resolveArtTheme(true, null, '0') === 'pixel');
+  for (const id of ['pixel', 'gouache', 'auto']) {
+    check('普通设置和开发者模式均可使用 ' + id, resolveArtTheme(true, id, '1') === id && resolveArtTheme(false, id, null) === id);
   }
   check('画风独立于商店的房间和皮肤', [...ROOM_THEMES, ...SKINS].every(t => !['pixel', 'gouache'].includes(t.id)));
-  const expected = [ASSETS.room.zones.living, ASSETS.room.zones.kitchen,
-    ...Object.values(ASSETS.objects).filter(o => o.zone === 'living' || o.zone === 'kitchen').map(o => o.src),
-    ...Object.values(ASSETS.props).map(o => o.src),
-    ...ASSETS.starterDecor.filter(d => d.zone === 'living' || d.zone === 'kitchen').map(d => ASSETS.decor[d.kind]),
-    orange, orange.replace('.png', '-2.png'), orange.replace('.png', '-avatar.png')];
-  check('像素主题覆盖客厅、厨房、喂食和橘猫', expected.every(src => PIXEL_ART.files.has(src)));
+  const expected = new Set([...sizes.keys(), ...Object.values(ASSETS.decor), ...Object.values(ASSETS.postcards),
+    ...Object.values(ASSETS.wants).map(w => w.src),
+    ...Object.values(ASSETS.pets).flatMap(src => [src, src.replace('.png', '-2.png'), src.replace('.png', '-avatar.png')])]);
+  const disk = readdirSync(new URL('../public/assets/' + PIXEL_ART.base, import.meta.url), { recursive: true })
+    .map(f => f.replaceAll('\\', '/')).filter(f => f.endsWith('.png'));
+  check('像素清单覆盖全部基础素材', expected.size === PIXEL_ART.files.size && [...expected].every(src => PIXEL_ART.files.has(src)));
+  check('像素目录无遗漏', disk.length === expected.size && disk.every(src => expected.has(src)));
   for (const src of PIXEL_ART.files) {
     const orig = sizes.get(src);
     const [pw, ph] = png(PIXEL_ART.base + src);
-    check('像素素材保留布局比例 ' + src, !!orig && Math.abs((pw * orig[1]) / (ph * orig[0]) - 1) < 0.01);
-    if (src.startsWith('room/') || src.startsWith('pets/')) check('场景或动作格尺寸一致 ' + src, !!orig && pw === orig[0] && ph === orig[1]);
+    if (orig) check('像素素材保留布局比例 ' + src, Math.abs((pw * orig[1]) / (ph * orig[0]) - 1) < 0.01);
+    if (src.startsWith('room/')) check('场景尺寸一致 ' + src, !!orig && pw === orig[0] && ph === orig[1]);
+    if (src.startsWith('pets/')) {
+      const avatar = src.endsWith('-avatar.png');
+      check('动作格和头像尺寸 ' + src, avatar ? pw === aw && ph === ah : pw === w && ph === (src.endsWith('-2.png') ? h2 : h));
+    }
+    if (src.startsWith('ui/')) check('需求气泡为正方形 ' + src, pw === ph);
+    if (src.startsWith('postcards/')) check('明信片为 3:2 ' + src, pw * 2 === ph * 3);
   }
   check('像素饭碗和粮食叠图对齐', sizes.get(PIXEL_ART.base + ASSETS.objects.bowl.src)?.join() === sizes.get(PIXEL_ART.base + ASSETS.props.bowlFood.src)?.join());
   check('内置贴图没有超出手机纹理上限', [...sizes.values()].every(([x, y]) => x > 0 && y > 0 && x <= 4096 && y <= 4096));

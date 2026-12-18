@@ -42,11 +42,11 @@ export function extraFrame(set: SpriteSet, action: ExtraAction, t: number): Text
 }
 
 /** 第二张精灵图（只有一行时 256 高也可以）：宽分 4 格，高度是格子的整数倍 */
-export function normalizeSheet2(img: HTMLImageElement | HTMLCanvasElement): HTMLCanvasElement | null {
+export function normalizeSheet2(img: HTMLImageElement | HTMLCanvasElement, pixel = false): HTMLCanvasElement | null {
   const cellW = img.width / N; const rows = Math.round(img.height / cellW);
   if (cellW < 32 || rows < 1 || Math.abs(img.height / cellW - rows) > 0.12) return null;
   const use = Math.min(rows, SPRITE.rows2.length); const cv = document.createElement('canvas'); cv.width = C * N; cv.height = C * use;
-  const ctx = cv.getContext('2d')!; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, 0, 0, img.width, cellW * use, 0, 0, cv.width, cv.height); return cv;
+  const ctx = cv.getContext('2d')!; ctx.imageSmoothingEnabled = !pixel; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, 0, 0, img.width, cellW * use, 0, 0, cv.width, cv.height); return cv;
 }
 
 /** 只给面板里的预览动画用的轻量版：不建 Pixi 贴图 */
@@ -110,7 +110,7 @@ export function fileToDataUrl(file: File): Promise<string> {
 }
 
 /** 按格子切开：宽度分成 4 列，每格是正方形，行数由高度决定。大小不是 256 的会自动缩放。 */
-export function normalizeSheet(img: HTMLImageElement | HTMLCanvasElement, removeWhite: boolean): ImportResult {
+export function normalizeSheet(img: HTMLImageElement | HTMLCanvasElement, removeWhite: boolean, pixel = false): ImportResult {
   const cellW = img.width / N;
   const rowsF = img.height / cellW;
   const rows = Math.round(rowsF);
@@ -120,6 +120,7 @@ export function normalizeSheet(img: HTMLImageElement | HTMLCanvasElement, remove
   const useRows = Math.min(rows, SPRITE.rows.length);
   const cv = document.createElement('canvas'); cv.width = C * N; cv.height = C * useRows;
   const ctx = cv.getContext('2d', { willReadFrequently: true })!;
+  ctx.imageSmoothingEnabled = !pixel;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, img.width, cellW * useRows, 0, 0, cv.width, cv.height);
   if (removeWhite) knockOutWhite(ctx, cv.width, cv.height, C);

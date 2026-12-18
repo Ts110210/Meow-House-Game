@@ -106,7 +106,7 @@ export async function bootBackScreen() {
     if (spriteId.startsWith('custom:')) {
       try { const raw = await blobs.get(spriteId); if (raw) { const img = await loadImage((JSON.parse(raw) as { sheet: string }).sheet); sheet = document.createElement('canvas'); sheet.width = img.width; sheet.height = img.height; sheet.getContext('2d')!.drawImage(img, 0, 0); } } catch { sheet = null; }
     } else {
-      const color = spriteId.slice(8); const pic = assets.get(`pet.${color}`); const r = pic ? normalizeSheet(pic, false) : null;
+      const color = spriteId.slice(8); const pic = assets.get(`pet.${color}`); const r = pic ? normalizeSheet(pic, false, assets.isPixel(pic)) : null;
       sheet = r && r.ok && r.sheet ? r.sheet : drawDefaultSheet(FUR_COLORS[color] ? color : 'orange');
     }
     sets.set(spriteId, previewSet(sheet ?? drawDefaultSheet('orange')));

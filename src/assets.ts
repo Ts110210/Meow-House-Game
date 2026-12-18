@@ -1,4 +1,4 @@
-// 默认优先本机导入，作者预览优先所选主题。缺图依次回退到内置水粉、程序绘制。
+// 本机导入模式优先读取上传图。像素缺图依次回退到内置水粉、程序绘制。
 import { ASSETS, PIXEL_ART, resolveArtTheme, type ArtTheme } from './assets.config';
 import { DESTS, FUR_COLORS, SEASON_NAMES, ZONES, DECOR, SKINS, ROOM_THEMES, DEFAULT_ROOM, DEFAULT_SKIN } from './config';
 import { blobs, kv } from './platform/storage';
@@ -17,6 +17,7 @@ export class AssetStore {
   theme: ArtTheme = 'auto';
   get preview() { return this.theme !== 'auto'; }
   private pixelArt = new WeakSet<Pic>();
+  private colorVariants = new Map<string, Pic>();
   isPixel(pic?: Pic) { return !!pic && this.pixelArt.has(pic); }
   private pics = new Map<string, Pic>();
   private from = new Map<string, 'file' | 'upload'>();
@@ -61,25 +62,55 @@ export class AssetStore {
         && this.from.get('pet.' + key.split('.')[1]) === 'upload') return undefined;
     return this.pics.get(key);
   }
-  /** 保留玩家导入的底图。内置原木、暖木图不覆盖其他皮肤的程序配色。 */
+  /** 已有专用图优先，像素皮肤按需从同一轮廓生成，保留窗格和透明边缘。 */
   getSkinned(key: string, id?: string): Pic | undefined {
     const variant = id && this.pics.get(`${key}@${id}`);
     if (variant) return variant;
     const base = key.startsWith('room.') ? DEFAULT_ROOM : DEFAULT_SKIN;
-    return !id || id === base || this.from.get(key) === 'upload' ? this.pics.get(key) : undefined;
+    const pic = this.pics.get(key);
+    if (!id || id === base || this.from.get(key) === 'upload') return pic;
+    if (!pic || !this.isPixel(pic)) return undefined;
+    const name = key + '@' + id;
+    const cached = this.colorVariants.get(name);
+    if (cached) return cached;
+    const palette = key.startsWith('room.') ? ROOM_THEMES.find(t => t.id === id)?.palette : SKINS.find(t => t.id === id)?.palette;
+    if (!palette) return undefined;
+    const cv = document.createElement('canvas');
+    cv.width = pic.width; cv.height = pic.height;
+    const ctx = cv.getContext('2d')!;
+    ctx.drawImage(pic, 0, 0);
+    const image = ctx.getImageData(0, 0, cv.width, cv.height);
+    const d = image.data;
+    const tones = [palette.woodDark, palette.wood, palette.sage, palette.mist, palette.coral, palette.wall ?? palette.white]
+      .map(c => parseInt((c ?? '#ffffff').slice(1), 16));
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      const light = (r + 2 * g + b) / 4;
+      if (light < 50 || light > 244) continue;
+      const tone = tones[g > r ? (b > g ? 3 : 2) : b > g * 0.86 && r > g * 1.35 ? 4 : light > 194 ? 5 : light < 125 ? 0 : 1];
+      for (let j = 0; j < 3; j++) d[i + j] = d[i + j] * 0.32 + (((tone >> (16 - j * 8)) & 255) + (light - 165) * 0.63) * 0.68;
+    }
+    ctx.putImageData(image, 0, 0);
+    this.pixelArt.add(cv);
+    this.colorVariants.set(name, cv);
+    return cv;
   }
 
   /** 只对随包附带的默认图片使用配套的定位数据。 */
   isBundled(key: string, pic?: Pic): boolean {
-    return !!pic && this.from.get(key) === 'file' && this.pics.get(key) === pic;
+    return !!pic && this.from.get(key) === 'file' && (this.pics.get(key) === pic || this.isPixel(pic));
   }
   status(key: string): 'upload' | 'file' | 'code' { return this.from.get(key) ?? 'code'; }
   onChange(fn: (key: string) => void) { this.listeners.add(fn); }
 
-  private toCanvas(img: HTMLImageElement, slot: Slot, removeWhite: boolean): Pic {
-    const cv = document.createElement('canvas'); cv.width = img.naturalWidth || img.width; cv.height = img.naturalHeight || img.height;
+  private toCanvas(img: HTMLImageElement, slot: Slot, removeWhite: boolean, pixel = false): Pic {
+    // 内置像素猫每个逻辑像素为 4×4。缓存原网格，只为出场的猫展开完整动作图。
+    const scale = pixel && slot.kind === 'pet' ? 4 : 1;
+    const cv = document.createElement('canvas'); cv.width = img.naturalWidth / scale; cv.height = img.naturalHeight / scale;
     const ctx = cv.getContext('2d', { willReadFrequently: removeWhite })!;
-    ctx.drawImage(img, 0, 0);
+    ctx.imageSmoothingEnabled = !pixel;
+    ctx.drawImage(img, 0, 0, cv.width, cv.height);
     if (removeWhite) knockOutWhite(ctx, cv.width, cv.height, slot.kind === 'pet' ? cv.width / 4 : 0);
     return cv;
   }
@@ -101,7 +132,7 @@ export class AssetStore {
     for (const prefix of paths) {
       try {
         const img = await loadImage(ASSETS.base + prefix + slot.src);
-        const pic = this.toCanvas(img, slot, !prefix && this.defaultRemoveWhite(slot));
+        const pic = this.toCanvas(img, slot, !prefix && this.defaultRemoveWhite(slot), !!prefix);
         if (prefix) this.pixelArt.add(pic);
         this.pics.set(slot.key, pic); this.from.set(slot.key, 'file');
         return;
@@ -111,7 +142,10 @@ export class AssetStore {
 
   async loadAll(dev: boolean) {
     this.theme = selectedTheme(dev);
-    await Promise.all(this.slots().map((s) => this.loadSlot(s)));
+    this.colorVariants.clear();
+    const slots = this.slots();
+    await Promise.all(slots.filter(s => s.kind !== 'pet').map(s => this.loadSlot(s)));
+    for (const slot of slots) if (slot.kind === 'pet') await this.loadSlot(slot);
   }
 
   /** 在页面里上传一张图来预览（存在这个浏览器里） */

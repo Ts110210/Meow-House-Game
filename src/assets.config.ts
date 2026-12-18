@@ -7,20 +7,45 @@
 // ============================================================
 import type { ZoneId } from './config';
 
-/** 作者调试用的画风，不是可以买的房间或家具皮肤。水粉保留 build-90 的原路径。 */
+/** 本机画风独立于商店和存档。水粉保留 build-90 的原路径。 */
 export type ArtTheme = 'auto' | 'gouache' | 'pixel';
 export const PIXEL_ART = {
   base: 'themes/pixel/',
   files: new Set([
-    'room/living.png', 'room/kitchen.png',
-    'room/bath.png', 'objects/tub.png', 'objects/basket.png', 'objects/bathShelf.png',
-    'objects/mirror.png', 'objects/towel.png', 'decor/midrug.png',
-    'objects/sofa.png', 'objects/cattree.png', 'objects/scratcher.png', 'objects/ball.png',
-    'objects/kitchenShelf.png', 'objects/kitchenWindow.png', 'objects/counter.png', 'objects/feeder.png',
-    'objects/bowl.png', 'props/bowl-food.png',
-    'props/can.png', 'props/can-empty.png', 'props/feast.png', 'props/feast-empty.png',
-    'decor/triopic.png', 'decor/bigrug.png', 'decor/mat.png',
-    'pets/orange.png', 'pets/orange-2.png', 'pets/orange-avatar.png',
+    'decor/bell.png', 'decor/bigplant.png', 'decor/bigrug.png', 'decor/cushion.png', 'decor/duopic.png',
+    'decor/featherCharm.png', 'decor/globe.png', 'decor/goldframe.png', 'decor/jar.png', 'decor/lamp.png',
+    'decor/lantern.png', 'decor/leafpic.png', 'decor/mat.png', 'decor/midrug.png', 'decor/nightlight.png',
+    'decor/painting.png', 'decor/paperBoat.png', 'decor/parcel.png', 'decor/plant.png', 'decor/poster.png',
+    'decor/rug.png', 'decor/shelf.png', 'decor/shellBox.png', 'decor/sidelamp.png', 'decor/snowman.png',
+    'decor/sunpic.png', 'decor/triopic.png', 'decor/trophy.png', 'decor/vase.png', 'decor/wreath.png',
+    'objects/album.png', 'objects/autoball.png', 'objects/ball.png', 'objects/basket.png',
+    'objects/bathShelf.png', 'objects/bed.png', 'objects/bedlamp.png', 'objects/bedroomWindow.png',
+    'objects/bowl.png', 'objects/box.png', 'objects/cabinet.png', 'objects/catgrass.png',
+    'objects/cattree.png', 'objects/chair.png', 'objects/counter.png', 'objects/deckEdge-autumn.png',
+    'objects/deckEdge-spring.png', 'objects/deckEdge-summer.png', 'objects/deckEdge-winter.png',
+    'objects/door.png', 'objects/feeder.png', 'objects/fence.png', 'objects/heater.png',
+    'objects/hooks.png', 'objects/kitchenShelf.png', 'objects/kitchenWindow.png', 'objects/ladder.png',
+    'objects/mirror.png', 'objects/nightstand.png', 'objects/pendantDoor.png', 'objects/pendantShelf.png',
+    'objects/pond.png', 'objects/scratcher.png', 'objects/shelfRack.png', 'objects/sofa.png',
+    'objects/towel.png', 'objects/tree-autumn.png', 'objects/tree-spring.png', 'objects/tree-summer.png',
+    'objects/tree-winter.png', 'objects/tub.png', 'objects/tunnel.png', 'objects/umbrella.png',
+    'pets/black-2.png', 'pets/black-avatar.png', 'pets/black.png', 'pets/calico-2.png',
+    'pets/calico-avatar.png', 'pets/calico.png', 'pets/cow-2.png', 'pets/cow-avatar.png', 'pets/cow.png',
+    'pets/cream-2.png', 'pets/cream-avatar.png', 'pets/cream.png', 'pets/grey-2.png',
+    'pets/grey-avatar.png', 'pets/grey.png', 'pets/orange-2.png', 'pets/orange-avatar.png',
+    'pets/orange.png', 'pets/persian-2.png', 'pets/persian-avatar.png', 'pets/persian.png',
+    'pets/siamese-2.png', 'pets/siamese-avatar.png', 'pets/siamese.png', 'pets/tabby-2.png',
+    'pets/tabby-avatar.png', 'pets/tabby.png', 'pets/tortie-2.png', 'pets/tortie-avatar.png',
+    'pets/tortie.png',
+    'postcards/angkor.png', 'postcards/bali.png', 'postcards/bangkok.png', 'postcards/borneo.png',
+    'postcards/cameron.png', 'postcards/chiangmai.png', 'postcards/halong.png', 'postcards/langkawi.png',
+    'postcards/penang.png', 'postcards/singapore.png',
+    'props/bowl-food.png', 'props/can-empty.png', 'props/can.png', 'props/feast-empty.png',
+    'props/feast.png',
+    'room/balcony.png', 'room/bath.png', 'room/bedroom.png', 'room/door.png', 'room/garden.png',
+    'room/kitchen.png', 'room/living.png', 'room/shelf.png', 'room/top.png',
+    'ui/want-autoball.png', 'ui/want-ball.png', 'ui/want-bath.png', 'ui/want-food.png', 'ui/want-pet.png',
+    'ui/want-play.png', 'ui/want-scratcher.png',
   ]),
   tubFront: 0.24,
   perchOnArt: {
@@ -31,10 +56,10 @@ export const PIXEL_ART = {
   } as Record<string, [number, number][]>,
 };
 
-/** 旧版预览允许从普通设置退出。新主题只在开发者模式下生效。 */
-export function resolveArtTheme(dev: boolean, choice: string | null, legacy: string | null): ArtTheme {
+/** 保留已选主题和旧版水粉预览，未选择时默认使用像素。 */
+export function resolveArtTheme(_dev: boolean, choice: string | null, legacy: string | null): ArtTheme {
   if (choice === null && legacy === '1') return 'gouache';
-  return dev && (choice === 'gouache' || choice === 'pixel') ? choice : 'auto';
+  return choice === 'auto' || choice === 'gouache' ? choice : 'pixel';
 }
 
 export interface ObjectDef {

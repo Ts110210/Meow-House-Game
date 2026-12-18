@@ -66,7 +66,7 @@ async function boot() {
 const BACK = location.hash === '#back-screen';
 window.addEventListener('hashchange', () => { if ((location.hash === '#back-screen') !== BACK) location.reload(); });
 
-// 主屏和背屏都要先恢复存档及本机画风，之后再按开发者开关选择素材。
+// 主屏和背屏都要先恢复存档及本机画风。
 restoreFromMirror(['pet-game-save-v1', 'pet-game-save-backup', 'pet-game-layout-v2', ART_THEME_KEY, LEGACY_PREVIEW_KEY])
   .then(() => BACK ? bootBackScreen() : boot()).catch((err) => {
   console.error(err);

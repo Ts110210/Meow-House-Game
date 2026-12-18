@@ -1253,7 +1253,6 @@ export class UI {
   /** 保留镜头，先存档成功再切换。画风记在设备上，不写进导出的游戏进度。 */
   private reloadArt(theme?: ArtTheme) {
     const g = this.game;
-    if (theme && theme !== 'auto' && !g.state.dev.enabled) return false;
     g.state.lastView = this.scene.currentView();
     g.save();
     if (!g.saveOk) { this.toast('存档未成功，暂时无法重载'); return false; }
@@ -1263,10 +1262,7 @@ export class UI {
   }
 
   private artPreviewControl() {
-    const { assets, state } = this.game;
-    // build-90 开着水粉预览的用户即使没开开发者模式也能退回原图。
-    if (!state.dev.enabled) return assets.preview
-      ? h('button', { class: 'btn block', onclick: () => this.reloadArt('auto') }, '恢复导入素材') : null;
+    const { assets } = this.game;
     const option = (id: ArtTheme, label: string) => {
       const active = assets.theme === id;
       const path = ASSETS.base + (id === 'pixel' ? PIXEL_ART.base : '');
@@ -1277,11 +1273,10 @@ export class UI {
         h('span', null, label));
     };
     return h('div', { class: 'art-picker' },
-      h('h3', null, '画风主题 · 作者调试'),
-      h('div', { class: 'grid2' }, option('gouache', '水粉主题'), option('pixel', '高密度像素')),
-      option('auto', '默认素材'),
-      h('p', { class: 'soft' }, '像素试做包含客厅、厨房和橘猫。推荐暖木小屋搭配原木家具。'),
-      h('p', { class: 'soft' }, '切换时自动存档并重载。选「默认素材」恢复导入图片，未导入时显示水粉。'));
+      h('h3', null, '画风主题'),
+      h('div', { class: 'grid2' }, option('pixel', '高精度像素'), option('gouache', '水粉主题')),
+      option('auto', '本机导入'),
+      h('p', { class: 'soft' }, '切换时自动存档并重载。选择本机导入时，缺少的图片沿用水粉。'));
   }
 
   /** 设置：声音、界面大小、提醒、季节、光影、背屏预览、开发者面板、清空存档 */
@@ -1290,7 +1285,7 @@ export class UI {
     this.open({ title: '设置', render: () => {
       const s = this.game.state;
       return [
-        s.dev.enabled ? null : this.artPreviewControl(),
+        this.artPreviewControl(),
         h('h3', null, '声音'),
         h('label', { class: 'volume' }, '音乐', h('input', { type: 'range', min: '0', max: '100', step: '5', value: String(Math.round(audioSettings.music * 100)), oninput: (e: Event) => setVolume('music', Number((e.target as HTMLInputElement).value) / 100) })),
         h('label', { class: 'volume' }, '音效和猫叫', h('input', { type: 'range', min: '0', max: '100', step: '5', value: String(Math.round(audioSettings.sound * 100)), oninput: (e: Event) => setVolume('sound', Number((e.target as HTMLInputElement).value) / 100), onchange: () => meow('short') })),
@@ -1350,7 +1345,20 @@ export class UI {
   }
   private previews = new Map<string, SpriteSet>();
   private previewSet(spriteId: string) {
-    if (!this.previews.has(spriteId)) { if (this.previews.size > 8) this.previews.clear(); this.previews.set(spriteId, buildSet('preview:' + spriteId, drawDefaultSheet(spriteId.startsWith('default:') ? spriteId.slice(8) : spriteId))); }
+    if (!this.previews.has(spriteId)) {
+      if (this.previews.size > 8) this.previews.clear();
+      const color = spriteId.startsWith('default:') ? spriteId.slice(8) : spriteId;
+      const pic = this.game.assets.get('pet.' + color);
+      if (pic && this.game.assets.isPixel(pic)) {
+        // 领养面板只播放首行待机动作。
+        const row = document.createElement('canvas');
+        row.width = SPRITE.cell * SPRITE.framesPerRow; row.height = SPRITE.cell;
+        const ctx = row.getContext('2d')!;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(pic, 0, 0, pic.width, pic.width / SPRITE.framesPerRow, 0, 0, row.width, row.height);
+        this.previews.set(spriteId, previewSet(row));
+      } else this.previews.set(spriteId, previewSet(drawDefaultSheet(color)));
+    }
     return this.previews.get(spriteId)!;
   }
 
@@ -1512,7 +1520,7 @@ export class UI {
   openAssets() {
     const A = this.game.assets;
     this.open({ title: '素材替换', render: () => {
-      if (A.preview) return [h('p', null, '切回「默认素材」后即可导入或替换图片。'), this.artPreviewControl()];
+      if (A.preview) return [h('p', null, '切回「本机导入」后即可导入或替换图片。'), this.artPreviewControl()];
       const out: Kid[] = [h('p', null, h('button', { class: 'btn block primary', onclick: () => this.openSheetCut() }, '整张切图：一张白底图切成很多件')),
         // 导入素材包：一个 zip 里按 public/assets/ 的文件夹和文件名放好，一次换掉一整套（只存在这台设备里，不进仓库）
         h('div', { class: 'grid2' },
@@ -1809,7 +1817,7 @@ export class UI {
       } }, '下载 PNG')));
       out.push(h('div', { class: 'row' }, h('span', { class: 'soft' }, '或者直接用作默认宠物：'), Object.entries(FUR_COLORS).map(([k, v]) => h('button', { class: 'chip' + (a.color === k ? ' on' : ''), onclick: () => { a.color = k; this.refresh(true); } }, v.name))));
       out.push(h('p', null, h('button', { class: 'btn block', disabled: !ready, onclick: async () => {
-        if (this.game.assets.preview) { this.toast('请先在开发者面板切回「默认素材」'); return; }
+        if (this.game.assets.preview) { this.toast('请先在设置中切回「本机导入」'); return; }
         if (a.avatar) await this.game.assets.uploadDataUrl(`avatar.${a.color}`, a.avatar.toDataURL('image/png'), false);
         const saved = await this.game.assets.uploadDataUrl(`pet.${a.color}`, a.out!.sheet.toDataURL('image/png'), false);
         this.toast(saved ? `已换成「${FUR_COLORS[a.color].name}」默认宠物的样子` : '已换上（这个浏览器存不下，刷新后要重来）');

@@ -82,10 +82,10 @@ export class Game {
       const color = spriteId.startsWith('default:') ? spriteId.slice(8) : spriteId.startsWith('npc:') ? spriteId.slice(4) : 'orange';
       // 默认宠物：assets.config.ts 里配了精灵图就用图片，否则用代码画的占位图
       const pic = this.assets.get(`pet.${color}`);
-      const r = pic ? normalizeSheet(pic, false) : null;
+      const r = pic ? normalizeSheet(pic, false, this.assets.isPixel(pic)) : null;
       // 第二张精灵图（爬梯子等）：有图片用图片；默认宠物用的是占位图时，第二张也用占位图；第一张是正式图片而第二张没有，就不要第二张（爬梯子用跳跃代替，免得画风不一样）
       const pic2 = this.assets.get(`pet2.${color}`); const known = FUR_COLORS[color] || NPC_COLORS[color] ? color : 'orange';
-      const sheet2 = pic2 ? normalizeSheet2(pic2) : r && r.ok ? null : drawDefaultSheet2(known);
+      const sheet2 = pic2 ? normalizeSheet2(pic2, this.assets.isPixel(pic2)) : r && r.ok ? null : drawDefaultSheet2(known);
       if (r && r.ok && r.sheet) set = buildSet(spriteId, r.sheet, this.assets.get(`avatar.${color}`), sheet2, this.assets.isPixel(pic));
       else { const sheet = drawDefaultSheet(known); set = buildSet(spriteId, sheet, drawDefaultAvatar(sheet), sheet2); }
     }
