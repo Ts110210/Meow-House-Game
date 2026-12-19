@@ -83,6 +83,7 @@ canvas.pixel-icon { width: 1.28em; height: 1.28em; vertical-align: -.28em; image
 .btn.menu-art { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 7px 2px; }
 .menu-art .pixel-icon { width: 32px; height: 32px; }
 .hearts .pixel-icon { width: 1em; height: 1em; vertical-align: -.1em; }
+#stage:not(.pixel) + #ui .pixel-icon { image-rendering: auto; }
 .item .txt { flex: 1; min-width: 0; } .item .txt b { display: block; }
 .banner { background: #f6e3d6; border-radius: 12px; padding: 10px 12px; margin: 8px 0; font-size: 14px; }
 .banner.grey { background: #e9e6e1; }

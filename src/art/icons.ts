@@ -1,4 +1,4 @@
-// 共用图标表。按物品 ID 优先取图，保留原符号用于水粉主题和读取失败时的回退。
+// 共用图标表。按物品 ID 优先取图，保留原符号用于本机导入和读取失败时的回退。
 export const ICON_COLUMNS = 12;
 export const ICON_SIZE = 32;
 export const ICON_KEYS = [
@@ -18,19 +18,23 @@ export const ICON_KEYS = [
 const tiles = new Map<string, HTMLCanvasElement>();
 export const ICON_PATH = 'assets/ui/pixel-icons.png';
 
-export async function loadPixelIcons() {
-  if (tiles.size) return;
+export const GOUACHE_ICON_PATH = 'assets/ui/gouache-icons.png';
+export const GOUACHE_ICON_SIZE = 80;
+export async function loadIcons(theme: 'pixel' | 'gouache' | 'auto') {
+  tiles.clear();
+  if (theme === 'auto') return;
+  const size = theme === 'pixel' ? ICON_SIZE : GOUACHE_ICON_SIZE;
   const image = new Image();
-  image.src = ICON_PATH;
+  image.src = theme === 'pixel' ? ICON_PATH : GOUACHE_ICON_PATH;
   await image.decode();
-  if (image.width !== ICON_COLUMNS * ICON_SIZE || image.height !== Math.ceil(ICON_KEYS.length / ICON_COLUMNS) * ICON_SIZE) {
+  if (image.width !== ICON_COLUMNS * size || image.height !== Math.ceil(ICON_KEYS.length / ICON_COLUMNS) * size) {
     throw new Error('图标表尺寸不匹配');
   }
   ICON_KEYS.forEach((key, i) => {
     const cv = document.createElement('canvas');
-    cv.width = cv.height = ICON_SIZE;
-    cv.getContext('2d')!.drawImage(image, i % ICON_COLUMNS * ICON_SIZE, Math.floor(i / ICON_COLUMNS) * ICON_SIZE,
-      ICON_SIZE, ICON_SIZE, 0, 0, ICON_SIZE, ICON_SIZE);
+    cv.width = cv.height = size;
+    cv.getContext('2d')!.drawImage(image, i % ICON_COLUMNS * size, Math.floor(i / ICON_COLUMNS) * size,
+      size, size, 0, 0, size, size);
     tiles.set(key, cv);
   });
 }

@@ -6,6 +6,7 @@ import { CONFIG, DAY, FUR_COLORS, type ActionName } from './config';
 import { AssetStore } from './assets';
 import { drawDefaultSheet } from './art/defaultPet';
 import { pixelCat } from './art/pixelCat';
+import { gouacheCat } from './art/gouacheCat';
 import { renderPostcard } from './art/postcard';
 import { pixelIcon } from './art/icons';
 import { blobs, kv } from './platform/storage';
@@ -114,8 +115,8 @@ export async function bootBackScreen() {
   const sets = new Map<string, SpriteSet>();
   const setFor = async (spriteId: string) => {
     if (sets.has(spriteId)) return;
-    const pixel = pixelCat(assets, spriteId, 'main');
-    if (pixel) { sets.set(spriteId, previewSet(pixel, true)); return; }
+    const painted = pixelCat(assets, spriteId, 'main') ?? gouacheCat(assets, spriteId, 'main');
+    if (painted) { sets.set(spriteId, previewSet(painted, assets.theme === 'pixel')); return; }
     let sheet: HTMLCanvasElement | null = null;
     if (spriteId.startsWith('custom:')) {
       try { const raw = await blobs.get(spriteId); if (raw) { const img = await loadImage((JSON.parse(raw) as { sheet: string }).sheet); sheet = document.createElement('canvas'); sheet.width = img.width; sheet.height = img.height; sheet.getContext('2d')!.drawImage(img, 0, 0); } } catch { sheet = null; }

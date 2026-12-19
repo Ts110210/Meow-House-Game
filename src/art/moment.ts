@@ -5,6 +5,8 @@ import type { AssetStore } from '../assets';
 import { ASSETS, PIXEL_ART } from '../assets.config';
 import { pixelIcon } from './icons';
 import { pixelOutdoor, pixelWindow } from './pixelOutdoor';
+import { gouacheOutdoor } from './gouache';
+import { hideSpot, tunnelHole } from './hideaway';
 import { drawObject, drawTop, drawWindowView, drawZone } from './room';
 import { drawDecor } from './decor';
 import { drawFrame, type SpriteSet } from '../sprites';
@@ -60,6 +62,7 @@ export function renderMoment(m: MomentInfo, sets: (SpriteSet | undefined)[], opt
   const outdoors = ['roof', 'balcony', 'garden'].includes(def.zone);
   if (outdoors && bg && assets?.isBundled(key, bg)) {
     if (assets.isPixel(bg)) bg = pixelOutdoor(key, bg, assets.get(key)!, env);
+    else if (assets.theme === 'gouache') bg = gouacheOutdoor(key, bg, env);
     else if (time !== 'day' || season === 'winter') bg = undefined;
   }
   if (bg && def.zone === 'roof') {
@@ -118,7 +121,7 @@ export function renderMoment(m: MomentInfo, sets: (SpriteSet | undefined)[], opt
   const at = lay.at ? ASSETS.objects[lay.at[0]] : null; const r = at ? at.height / lay.at![3] : 1;
   const place = (x: number, y: number): [number, number] => at ? [Math.max(40, Math.min(W - 40, at.x + (x - lay.at![1]) * r)), at.y - (lay.at![2] - y) * r] : [x, y];
   const icon = (symbol: string, x: number, y: number, size: number) => {
-    const img = pixel && pixelIcon(symbol);
+    const img = pixelIcon(symbol);
     if (img) c.drawImage(img, x - size / 2, y - size / 2, size, size);
   };
   if (m.kind === 'fishing' && at) {
@@ -134,17 +137,23 @@ export function renderMoment(m: MomentInfo, sets: (SpriteSet | undefined)[], opt
       const kind = lay.at[0], img = picture(kind);
       if (img) {
         const h = at.height, w = h * img.width / img.height;
-        const pixelArt = assets?.isPixel(img);
+        const pixelArt = !!assets?.isPixel(img);
+        const bundled = assets?.isBundled('object.' + kind, img);
+        const hide = bundled && hideSpot(kind, pixelArt, at.x, at.y, w, h, sc, action === 'sleep');
         const perch = (pixelArt ? PIXEL_ART : ASSETS).perchOnArt[kind]?.[i];
-        if (perch && assets?.isBundled('object.' + kind, img)) {
+        if (perch && bundled) {
           x = Math.min(at.x + w * perch[0], W - 15 - 0.36 * P); y = at.y - h * perch[1];
-        } else if (kind === 'tunnel' && pixelArt) {
-          const cx = at.x + w * 0.34, cy = at.y - h * 0.5;
-          c.beginPath(); c.ellipse(cx, cy, w * 0.143, h * 0.438, 0, 0, 2 * Math.PI);
-          c.fillStyle = '#63263a'; c.fill(); c.clip();
-          x = cx - 45 * sc; y = cy + 86 * sc;
-        } else if (kind === 'box' && pixelArt) {
-          x = at.x; y = at.y - h * (1 - (at.frontFrom ?? 0.42)) + 56 * sc;
+        } else if (hide) {
+          if (kind === 'tunnel') {
+            const hole = tunnelHole(pixelArt, at.x, at.y, w, h);
+            c.beginPath(); c.ellipse(hole.x, hole.y, hole.rx, hole.ry, 0, 0, 2 * Math.PI);
+            if (pixelArt) { c.fillStyle = '#63263a'; c.fill(); }
+            c.clip();
+          } else if (!pixelArt) {
+            const rim = at.y - h * (1 - at.frontFrom!);
+            c.beginPath(); c.rect(0, 0, W, rim); c.clip();
+          }
+          x = hide.x; y = hide.y;
         } else if (kind === 'bowl' && at.mouth) {
           const [l, t, r, b] = at.mouth;
           x = at.x + w * (l + (r - l) * 0.86 - 0.5) + (SPRITE.mouth[0] - SPRITE.cell / 2) * sc;
@@ -157,7 +166,8 @@ export function renderMoment(m: MomentInfo, sets: (SpriteSet | undefined)[], opt
     drawFrame(c, set, action, frame, x - P / 2, y - P * 0.9, P, !!flip);
     c.restore();
   });
-  if (lay.front) obj(lay.front, ASSETS.objects[lay.front]?.frontFrom ?? 0);
+  const paintedTunnel = lay.front === 'tunnel' && assets?.isBundled('object.tunnel', picture('tunnel') ?? undefined) && !pixel;
+  if (lay.front && !paintedTunnel) obj(lay.front, ASSETS.objects[lay.front]?.frontFrom ?? 0);
   if (lay.note && !pixel) { const [x, y] = place(lay.poses[0][0], lay.poses[0][1]); c.fillStyle = '#E88A7A'; c.beginPath(); c.roundRect(x - 26, y - PET * 0.86, 52, 34, 17); c.fill(); c.fillStyle = '#fff'; c.font = 'bold 20px system-ui, sans-serif'; c.textAlign = 'center'; c.fillText(lay.note, x, y - PET * 0.86 + 24); }
   if (m.kind === 'butterfly') icon('🦋', 193, 440, 52);
   if (m.kind === 'first_trip') icon('🧳', 184, 606, 104);

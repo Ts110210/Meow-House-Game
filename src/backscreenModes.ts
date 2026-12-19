@@ -29,10 +29,10 @@ const INK = '#5b4634', SOFT = '#8f7b66', PAPER = '#f3e9da', FLOOR = '#c99a6b';
 /** 客厅图竖版转横版，保留整排星星和墙脚，裁掉中间重复的墙纸。 */
 export function drawBackRoom(ctx: CanvasRenderingContext2D, v: Pick<BackModeView, 'assets' | 'state' | 'area'>) {
   const { assets, state, area: a } = v;
-  if (assets?.theme !== 'pixel') return false;
+  if (!assets?.preview) return false;
   const room = assets.getSkinned('room.zone.living', sim.roomOf(state));
-  if (!room || !assets.isPixel(room)) return false;
-  ctx.imageSmoothingEnabled = false;
+  if (!room) return false;
+  ctx.imageSmoothingEnabled = assets.theme !== 'pixel';
   const split = 316;
   ctx.drawImage(room, 0, 0, room.width, room.height * 200 / 720, a.x, 0, a.w, split);
   ctx.drawImage(room, 0, room.height * 440 / 720, room.width, room.height * 280 / 720, a.x, split, a.w, a.h - split);

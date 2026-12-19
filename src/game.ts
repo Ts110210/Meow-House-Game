@@ -2,6 +2,7 @@
 import { CONFIG, DAY, FUR_COLORS, NPC_COLORS, VISITORS, NEIGHBORS } from './config';
 import { drawDefaultAvatar, drawDefaultSheet, drawDefaultSheet2 } from './art/defaultPet';
 import { pixelCat } from './art/pixelCat';
+import { gouacheCat } from './art/gouacheCat';
 import { blobs } from './platform/storage';
 import { notifyNow } from './platform/notify';
 import * as sim from './sim';
@@ -63,7 +64,7 @@ export class Game {
   async ensureSprite(spriteId: string): Promise<SpriteSet> {
     const had = this.sprites.get(spriteId);
     if (had) return had;
-    if (spriteId === 'npc:tabby' && this.assets.theme === 'pixel') {
+    if (spriteId === 'npc:tabby' && this.assets.preview) {
       const tabby = await this.ensureSprite(VISITORS.tabby.look);
       this.sprites.set(spriteId, tabby);
       return tabby;
@@ -83,10 +84,11 @@ export class Game {
         }
       } catch { set = null; }
     }
-    const pixel = !set && pixelCat(this.assets, spriteId, 'main');
-    if (pixel) {
+    const draw = this.assets.theme === 'gouache' ? gouacheCat : pixelCat;
+    const main = !set && draw(this.assets, spriteId, 'main');
+    if (main) {
       const avatar = spriteId.startsWith('default:') ? this.assets.get('avatar.' + spriteId.slice(8)) : null;
-      set = buildSet(spriteId, pixel, avatar, pixelCat(this.assets, spriteId, 'climb'), true);
+      set = buildSet(spriteId, main, avatar, draw(this.assets, spriteId, 'climb'), this.assets.theme === 'pixel');
     }
     if (!set && spriteId.startsWith('look:')) { const sheet = drawDefaultSheet(spriteId); set = buildSet(spriteId, sheet, drawDefaultAvatar(sheet), drawDefaultSheet2(spriteId)); }
     if (!set) {

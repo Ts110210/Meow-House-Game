@@ -3,7 +3,7 @@ import { ASSETS, PIXEL_ART, resolveArtTheme, type ArtTheme } from './assets.conf
 import { DESTS, FUR_COLORS, SEASON_NAMES, ZONES, DECOR, SKINS, ROOM_THEMES, DEFAULT_ROOM, DEFAULT_SKIN } from './config';
 import { blobs, kv } from './platform/storage';
 import { fileToDataUrl, knockOutWhite, loadImage } from './sprites';
-import { loadPixelIcons } from './art/icons';
+import { loadIcons } from './art/icons';
 
 export type Pic = HTMLCanvasElement;
 // 皮肤和自定义槽位大多没有内置文件，避免首次打开时逐个发起无效请求。
@@ -21,6 +21,7 @@ export class AssetStore {
   theme: ArtTheme = 'auto';
   get preview() { return this.theme !== 'auto'; }
   private pixelArt = new WeakSet<Pic>();
+  private paintedVariants = new WeakSet<Pic>();
   private colorVariants = new Map<string, Pic>();
   isPixel(pic?: Pic) { return !!pic && this.pixelArt.has(pic); }
   private pics = new Map<string, Pic>();
@@ -66,14 +67,14 @@ export class AssetStore {
         && this.from.get('pet.' + key.split('.')[1]) === 'upload') return undefined;
     return this.pics.get(key);
   }
-  /** 已有专用图优先，像素皮肤按需从同一轮廓生成，保留窗格和透明边缘。 */
+  /** 从内置原图生成各款皮肤，保留窗格、笔触和透明边缘。 */
   getSkinned(key: string, id?: string): Pic | undefined {
     const variant = id && this.pics.get(`${key}@${id}`);
     if (variant) return variant;
     const base = key.startsWith('room.') ? DEFAULT_ROOM : DEFAULT_SKIN;
     const pic = this.pics.get(key);
     if (!id || id === base || this.from.get(key) === 'upload') return pic;
-    if (!pic || !this.isPixel(pic)) return undefined;
+    if (!pic || (!this.isPixel(pic) && this.theme !== 'gouache')) return undefined;
     const name = key + '@' + id;
     const cached = this.colorVariants.get(name);
     if (cached) return cached;
@@ -96,21 +97,22 @@ export class AssetStore {
       for (let j = 0; j < 3; j++) d[i + j] = d[i + j] * 0.32 + (((tone >> (16 - j * 8)) & 255) + (light - 165) * 0.63) * 0.68;
     }
     ctx.putImageData(image, 0, 0);
-    this.pixelArt.add(cv);
+    if (this.isPixel(pic)) this.pixelArt.add(cv);
+    else this.paintedVariants.add(cv);
     this.colorVariants.set(name, cv);
     return cv;
   }
 
   /** 只对随包附带的默认图片使用配套的定位数据。 */
   isBundled(key: string, pic?: Pic): boolean {
-    return !!pic && this.from.get(key) === 'file' && (this.pics.get(key) === pic || this.isPixel(pic));
+    return !!pic && this.from.get(key) === 'file' && (this.pics.get(key) === pic || this.isPixel(pic) || this.paintedVariants.has(pic));
   }
   status(key: string): 'upload' | 'file' | 'code' { return this.from.get(key) ?? 'code'; }
   onChange(fn: (key: string) => void) { this.listeners.add(fn); }
 
   private toCanvas(img: HTMLImageElement, slot: Slot, removeWhite: boolean, pixel = false): Pic {
     // 内置像素猫每个逻辑像素为 4×4。缓存原网格，只为出场的猫展开完整动作图。
-    const scale = pixel && slot.kind === 'pet' ? 4 : 1;
+    const scale = slot.kind !== 'pet' ? 1 : pixel ? 4 : this.theme === 'gouache' ? 2 : 1;
     const cv = document.createElement('canvas'); cv.width = img.naturalWidth / scale; cv.height = img.naturalHeight / scale;
     const ctx = cv.getContext('2d', { willReadFrequently: removeWhite })!;
     ctx.imageSmoothingEnabled = !pixel;
@@ -147,9 +149,7 @@ export class AssetStore {
 
   async loadAll(dev: boolean) {
     this.theme = selectedTheme(dev);
-    if (this.theme === 'pixel') {
-      try { await loadPixelIcons(); } catch (error) { console.warn('像素图标读取失败，使用原图标', error); }
-    }
+    try { await loadIcons(this.theme); } catch (error) { console.warn('图标读取失败，使用原符号', error); }
     this.colorVariants.clear();
     const slots = this.slots();
     await Promise.all(slots.filter(s => s.kind !== 'pet').map(s => this.loadSlot(s)));

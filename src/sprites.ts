@@ -16,10 +16,10 @@ export interface SpriteSet {
   pixel?: boolean;
 }
 
-/** 像素猫在显存中保留 64×64 的格子，Pixi 的坐标和锚点仍然按 256×256 计算。 */
+/** 内置像素猫和水粉猫分别缓存 64×64 和 128×128 的格子，Pixi 的坐标和锚点仍然按 256×256 计算。 */
 function sheetSource(sheet: HTMLCanvasElement, pixel: boolean) {
-  if (!pixel) return Texture.from(sheet).source;
-  return new CanvasSource({ resource: sheet, resolution: sheet.width / (N * C), scaleMode: 'nearest' });
+  if (!pixel && sheet.width === N * C) return Texture.from(sheet).source;
+  return new CanvasSource({ resource: sheet, resolution: sheet.width / (N * C), scaleMode: pixel ? 'nearest' : 'linear' });
 }
 
 /** sheet2 = 第二张精灵图（没有就不传） */
@@ -36,7 +36,7 @@ export function buildSet(id: string, sheet: HTMLCanvasElement, avatar?: HTMLCanv
     const rows2 = Math.min(SPRITE.rows2.length, Math.floor(sheet2.height * N / sheet2.width));
     for (let r = 0; r < rows2; r++) tex2.push(Array.from({ length: N }, (_, f) => new Texture({ source: source2, frame: new Rectangle(f * C, r * C, C, C) })));
   }
-  return { id, sheet, rows, avatar: avatar ?? firstFrame(sheet), tex, tex2, pixel };
+  return { id, sheet, rows, avatar: avatar ?? firstFrame(sheet, pixel), tex, tex2, pixel };
 }
 
 /** 第二张精灵图里某个动作的一帧；没有这张图（或这一行）时返回 null，调用的地方用第一张里的代替动作 */
@@ -58,10 +58,10 @@ export function previewSet(sheet: HTMLCanvasElement, pixel = false): SpriteSet {
   return { id: 'preview', sheet, rows: Math.min(SPRITE.rows.length, Math.floor(sheet.height * N / sheet.width)), avatar: sheet, tex: [], tex2: [], pixel };
 }
 
-function firstFrame(sheet: HTMLCanvasElement) {
+function firstFrame(sheet: HTMLCanvasElement, pixel: boolean) {
   const cv = document.createElement('canvas'); cv.width = C; cv.height = C;
   const ctx = cv.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = !pixel;
   const cell = sheet.width / N;
   ctx.drawImage(sheet, 0, 0, cell, cell, 0, 0, C, C);
   return cv;
@@ -88,7 +88,7 @@ export function frameIndex(action: ActionName, t: number) {
 export function drawFrame(ctx: CanvasRenderingContext2D, set: SpriteSet, action: ActionName, frame: number, x: number, y: number, size: number, flip = false) {
   const r = rowFor(set, action), cell = set.sheet.width / N;
   ctx.save();
-  if (set.pixel) ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = !set.pixel;
   if (flip) { ctx.translate(x + size, y); ctx.scale(-1, 1); }
   ctx.drawImage(set.sheet, (frame % N) * cell, r * cell, cell, cell, flip ? 0 : x, flip ? 0 : y, size, size);
   ctx.restore();

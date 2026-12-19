@@ -9,6 +9,9 @@ import type { AssetStore } from './assets';
 import { drawWant } from './art/want';
 import { pixelIcon } from './art/icons';
 import * as pixelFx from './art/pixelEffects';
+import * as gouacheFx from './art/gouacheEffects';
+import { gouacheOutdoor } from './art/gouache';
+import { hideSpot, tunnelHole } from './art/hideaway';
 import { groundEdge, joinGardenSky, pixelOutdoor, pixelSkyColor, pixelWindow } from './art/pixelOutdoor';
 import { drawObject, drawTop, drawWindowView, drawZone, groundColor, objectAspect, roomPalette, skyFor, type Env } from './art/room';
 import { renderPostcard } from './art/postcard';
@@ -127,7 +130,7 @@ const ADULT_MAX = CONFIG.growth.adultSize.m[1];
 const PET_BASE = (CONFIG.room.petHeightOfDoor * CONFIG.room.doorHeight) / (SPRITE.cell * CONFIG.room.petCellFill);
 
 interface Actor {
-  tunnelMask?: Graphics;
+  hideMask?: Graphics;
   id: string; root: Container; sprite: Sprite; tag: Container; tagText: Text; fx: Graphics;
   /** x = 左右，y = 前后（脚底在地板带里的位置）；tx、ty = 要走去哪 */
   x: number; y: number; lane: number; tx: number; ty: number; dir: 1 | -1; action: ActionName; t0: number; until: number;
@@ -269,6 +272,7 @@ export class Scene {
     const pic = this.assets.getSkinned(key, this.room());
     if (env && this.assets.isBundled(key, pic) && (key === 'room.top' || key === 'room.zone.balcony' || key === 'room.zone.garden')) {
       if (pic && this.assets.isPixel(pic)) return pixelOutdoor(key, pic, this.assets.get(key) ?? pic, env);
+      if (pic && this.assets.theme === 'gouache') return gouacheOutdoor(key, pic, env);
       if (env.time !== 'day' || env.weather === 'rain' || env.season === 'winter') return undefined;
     }
     return pic;
@@ -389,7 +393,7 @@ export class Scene {
       const bg = this.zoneSprites[i];
       if (!bg) return;
       const src = bg.sp.texture.source.resource;
-      const bundled = z.id === 'garden' && this.assets.isPixel(this.roomPic('room.zone.garden'));
+      const bundled = z.id === 'garden' && this.assets.isBundled('room.zone.garden', this.roomPic('room.zone.garden'));
       const c = bundled && src instanceof HTMLCanvasElement ? groundEdge(src) : bg.code ? groundColor(z.id, env, this.room()) : rp.floor;
       if (c !== rp.floor) g.rect(zx(i), H - 2, zw(i) + (i === N - 1 ? 3000 : 0), 3000).fill(typeof c === 'string' ? hex(c) : c);
     });
@@ -500,16 +504,15 @@ export class Scene {
       // 鱼塘里的鱼：画在自己的小图层里，每帧让它来回游
       if (kind === 'pond') s.pond.forEach((p, i) => {
         if (p == null) return;
-        const ready = sim.pondReady(s, i); const f = new Graphics(); const k = ready ? 1 : 0.55;
-        const col = ready ? hex(PALETTE.coral) : 0xf2d2c6;
-        if (this.assets.theme === 'pixel') pixelFx.pondFish(f, ready);
-        else f.ellipse(0, 0, 18 * k, 8 * k).fill(col).poly([-16 * k, 0, -28 * k, -7 * k, -28 * k, 7 * k]).fill(col).circle(10 * k, -2 * k, 1.6).fill(0x5b4634);
+        const f = new Graphics();
+        (this.assets.theme === 'pixel' ? pixelFx : gouacheFx).pondFish(f, sim.pondReady(s, i));
         f.position.set(left + sp.width * (0.3 + i * 0.2), top + sp.height * (0.42 + (i % 2) * 0.16));
         f.eventMode = 'none'; this.addSorted(f, pos.y + 0.05);
         this.fishes.push({ sp: f, homeX: f.x, homeY: f.y, range: sp.width * 0.09, phase: i * 2.1 });
       });
       // 能钻进去的家具（浴缸、纸箱、洗衣篮、隧道）：前半边单独再画一层，盖在宠物上面，这样宠物看起来是待在里面
-      if (def.frontFrom != null && src && !this.editMode) {
+      // 水粉隧道的内衬已画在原图里，洞口用遮罩裁出，不能再把整张图压到猫脸上。
+      if (def.frontFrom != null && src && !(kind === 'tunnel' && this.assets.isBundled('object.tunnel', src) && !this.assets.isPixel(src))) {
         const base = this.tex(src);
         const from = this.assets.isPixel(src) && kind === 'tub' ? PIXEL_ART.tubFront : def.frontFrom;
         const front = new Sprite(new Texture({ source: base.source, frame: new Rectangle(0, src.height * from, src.width, src.height * (1 - from)) }));
@@ -971,10 +974,10 @@ export class Scene {
   /** 记一个「第一次」进纪念册（只有第一次会真的记） */
   private first(petId: string, kind: string) { if (this.game.state.firsts[petId]?.[kind]) return; this.game.act((st) => { sim.markFirst(st, petId, kind); return { ok: true }; }); }
   private itemIcon(symbol: string, size: number, itemId?: string) {
-    const icon = this.assets.theme === 'pixel' && pixelIcon(symbol, itemId);
+    const icon = pixelIcon(symbol, itemId);
     if (!icon) return new Text({ text: symbol, style: { fontSize: size } });
     const t = Texture.from(icon);
-    t.source.scaleMode = 'nearest';
+    t.source.scaleMode = this.assets.theme === 'pixel' ? 'nearest' : 'linear';
     const sp = new Sprite(t);
     sp.width = sp.height = size;
     return sp;
@@ -1267,21 +1270,18 @@ export class Scene {
     return [x, Math.min(clampY(y), this.depthLimit(x))];
   }
   /** 跳上去之后脚在哪；z = 排前后用的位置（比家具自己靠前一点点）。浴缸按遮挡线算：下巴大约在浴缸边沿 */
-  private perchSpot(kind: string, slot: number, sc: number): { x: number; y: number; z: number } | null {
+  private perchSpot(kind: string, slot: number, sc: number, asleep = false): { x: number; y: number; z: number } | null {
     const A = this.anchor(kind), st = STATIONS[kind]?.[slot]; if (!A || !st?.perch) return null;
     const art = (this.objSprites.get(kind) as any)?.art;
-    if (kind === 'tunnel' && this.assets.isPixel(art)) {
-      // 以洞口为中心，对齐猫脸而非整张精灵图。
-      return { x: A.x + A.w * 0.34 - 45 * sc, y: A.y - A.h * 0.5 + 86 * sc, z: A.y + 0.1 };
-    }
-    if (kind === 'box' && this.assets.isPixel(art)) {
-      const rim = A.y - A.h * (1 - (ASSETS.objects.box.frontFrom ?? 0.42));
-      return { x: A.x, y: rim + 56 * sc, z: A.y + 0.1 };
+    if (this.assets.isBundled('object.' + kind, art)) {
+      const hide = hideSpot(kind, this.assets.isPixel(art), A.x, A.y, A.w, A.h, sc, asleep);
+      if (hide) return { ...hide, z: A.y + 0.1 };
     }
     if (kind === 'tub') {
       const from = this.assets.isPixel(art) ? PIXEL_ART.tubFront : ASSETS.objects.tub.frontFrom ?? 0.2;
       const rim = A.y - A.h * (1 - from);
-      return { x: A.x + st.dx * (A.w / 260), y: rim + (0.9 * 256 - 152) * sc, z: A.y + 0.1 };
+      const chin = this.assets.isBundled('object.tub', art) && !this.assets.isPixel(art) ? 166 : 152;
+      return { x: A.x + st.dx * (A.w / 260), y: rim + (0.9 * 256 - chin) * sc, z: A.y + 0.1 };
     }
     const spot = (this.assets.isPixel(art) ? PIXEL_ART : ASSETS).perchOnArt[kind]?.[slot];
     const [u, v] = spot && this.assets.isBundled(`object.${kind}`, art) ? spot : st.perch;
@@ -1949,9 +1949,7 @@ export class Scene {
         const x = zx(gi) + (dragon ? 262 + Math.cos(t * 0.9) * 110 : 130 + i * 150 + Math.sin(t * 0.5 + i * 2) * 80) * k, y = geo.floorY + (dragon ? 60 + Math.sin(t * 1.8) * 16 : -40 + Math.sin(t * 1.3 + i) * 50 - i * 30);
         const flap = Math.abs(Math.sin(t * (dragon ? 30 : 12) + i)) * 9 + 3;
         if (!visible(x, y)) continue;
-        if (pixel) pixelFx.insect(g, x, y, flap, dragon ? 'dragon' : i ? 'gold' : 'pink');
-        else if (dragon) g.moveTo(x - 12, y).lineTo(x + 12, y).stroke({ width: 3, color: 0x4f8fa8 }).ellipse(x, y - flap * 0.6, 9, 3).fill({ color: 0xdff1f7, alpha: 0.85 }).ellipse(x, y + flap * 0.6, 9, 3).fill({ color: 0xdff1f7, alpha: 0.85 });
-        else g.poly([x, y, x - flap, y - 9, x - flap, y + 7]).fill(i ? 0xf2b84a : 0xe98aa6).poly([x, y, x + flap, y - 9, x + flap, y + 7]).fill(i ? 0xf6d06a : 0xf2b8c6).circle(x, y, 1.8).fill(0x5b4634);
+        (pixel ? pixelFx : gouacheFx).insect(g, x, y, flap, dragon ? 'dragon' : i ? 'gold' : 'pink');
       }
     }
     const kind = env.season === 'spring' ? 'petal' : env.season === 'autumn' ? 'leaf' : env.season === 'winter' ? 'snow' : env.time === 'night' ? 'firefly' : '';
@@ -1965,11 +1963,7 @@ export class Scene {
       if (kind === 'firefly') { if (i >= 34) break; x = x0 + ((seed * 3.7) % w0) + Math.sin(t * 0.6 + i) * 22; y = geo.floorY - 60 - ((seed * 1.3) % 240) + Math.cos(t * 0.8 + i * 2) * 14; if (zoneAt(x) === first && y > 430) continue; }
       else if (!open(x, y)) continue; // 阳台有屋檐：屋檐下面那一块不飘；屋顶下面是屋里
       if (!visible(x, y)) continue;
-      if (pixel) pixelFx.weatherParticle(g, x, y, kind, i, t);
-      else if (kind === 'snow') g.circle(x, y, 2.5 + (i % 3)).fill({ color: 0xffffff, alpha: 0.9 });
-      else if (kind === 'petal') g.ellipse(x, y, 5, 3).fill({ color: 0xf2b8c6, alpha: 0.9 });
-      else if (kind === 'leaf') g.ellipse(x, y, 6, 3.5).fill({ color: i % 2 ? 0xe0914f : 0xd9a94a, alpha: 0.9 });
-      else g.circle(x, y, 3).fill({ color: 0xf6ec9a, alpha: 0.5 + 0.5 * Math.sin(t * 3 + i) });
+      (pixel ? pixelFx : gouacheFx).weatherParticle(g, x, y, kind, i, t);
     }
   }
 
@@ -2097,7 +2091,7 @@ export class Scene {
       // 画在哪：平时在地板上；在家具上就用家具的落脚点；跳上跳下时沿一条弧线过去
       let px = a.x, py = a.y, z = a.y, tilt = 0; let shown: ActionName = a.action;
       // 侧面进食时嘴要露在碗沿前，第三个位置仍在碗后。
-      if (set.pixel && shown === 'eat' && a.station === 'bowl' && a.slot < 2) {
+      if (this.assets.preview && shown === 'eat' && a.station === 'bowl' && a.slot < 2) {
         const bowl = this.objSprites.get('bowl');
         if (bowl) z = Math.max(z, bowl.y + 0.1);
       }
@@ -2106,7 +2100,8 @@ export class Scene {
         const pond = this.objSprites.get('pond');
         if (pond) z = Math.max(z, pond.y + 0.1);
       }
-      const on = a.hop ?? a.perch; const spot = on ? this.perchSpot(on.kind, on.slot, sc) : null;
+      const on = a.hop ?? a.perch;
+      const spot = on ? this.perchSpot(on.kind, on.slot, sc, (a.inter?.action ?? shown) === 'sleep') : null;
       if (a.hop && spot) {
         const t0 = Math.min(1, (this.now - a.hop.t0) / HOP_MS), t = a.hop.up ? t0 : 1 - t0, e = t * t * (3 - 2 * t);
         px = a.x + (spot.x - a.x) * e; py = a.y + (spot.y - a.y) * e - Math.sin(Math.PI * t) * 46;
@@ -2130,17 +2125,25 @@ export class Scene {
       a.sprite.scale.set(sc * a.dir, sc); a.sprite.rotation = a.roof && a.action === 'walk' ? tilt : a.roof ? tilt * 0.5 : 0; // 斜坡上跟着坡度歪
       a.sprite.alpha = weak ? 0.75 : 1;
       a.root.position.set(px, py); a.root.zIndex = z;
-      const tunnel = !a.hop && a.perch?.kind === 'tunnel' && this.objSprites.get('tunnel');
-      if (tunnel && this.assets.isPixel((tunnel as any).art)) {
-        if (!a.tunnelMask) {
-          a.tunnelMask = a.root.addChild(new Graphics().ellipse(0, 0, tunnel.width * 0.143, tunnel.height * 0.438).fill(0xffffff));
-          a.sprite.mask = a.tunnelMask;
+      const hide = !a.hop && a.perch?.kind;
+      const container = hide && HIDEY.includes(hide) && this.objSprites.get(hide);
+      const original = container && (container as any).art;
+      if (hide && container && this.assets.isBundled('object.' + hide, original) && (hide === 'tunnel' || !this.assets.isPixel(original))) {
+        const hole = hide === 'tunnel' && tunnelHole(this.assets.isPixel(original), container.x, container.y, container.width, container.height);
+        if (!a.hideMask) {
+          const mask = new Graphics();
+          // 箱沿以下整段身体都在箱内，避免大猫的脚从两侧露出来。
+          if (hole) mask.ellipse(0, 0, hole.rx, hole.ry).fill(0xffffff);
+          else mask.rect(-256, -512, 512, 512).fill(0xffffff);
+          a.hideMask = a.root.addChild(mask);
+          a.sprite.mask = a.hideMask;
         }
-        a.tunnelMask.position.set(tunnel.x + tunnel.width * 0.34 - px, tunnel.y - tunnel.height * 0.5 - py);
-      } else if (a.tunnelMask) {
+        if (hole) a.hideMask.position.set(hole.x - px, hole.y - py);
+        else a.hideMask.y = container.y - container.height * (1 - ASSETS.objects[hide].frontFrom!) - py;
+      } else if (a.hideMask) {
         a.sprite.mask = null;
-        a.tunnelMask.destroy();
-        a.tunnelMask = undefined;
+        a.hideMask.destroy();
+        a.hideMask = undefined;
       }
 
       // 头顶的小提示
@@ -2177,29 +2180,30 @@ export class Scene {
       if (a.action === 'fish' && a.station === 'butterfly') {
         // 扑蝴蝶：一只蝴蝶在爪子前面上下翻飞
         const tt = this.now / 1000, bx = a.dir * (86 + Math.sin(tt * 2.3) * 22) * sc, by = (-120 + Math.sin(tt * 3.1) * 46) * sc, flap = Math.abs(Math.sin(tt * 14)) * 10 + 3;
-        if (pixel) pixelFx.insect(a.fx, bx, by, flap, 'gold');
-        else a.fx.poly([bx, by, bx - flap, by - 9, bx - flap, by + 7]).fill(0xf2b84a).poly([bx, by, bx + flap, by - 9, bx + flap, by + 7]).fill(0xf6d06a).circle(bx, by, 2).fill(0x5b4634);
+        (pixel ? pixelFx : gouacheFx).insect(a.fx, bx, by, flap, 'gold');
       }
       if (a.action === 'fish' && a.station === 'pond' && !a.hop) {
         // 在鱼塘边用爪子捞鱼：溅起来的水珠和一圈圈水纹。站在后面岸上的两只，水花在它们脚前面（往下一点）
         const pond = this.objSprites.get('pond');
-        const down = pixel && pond ? pond.y - pond.height * (a.slot === 0 ? 0.5 : 0.65) - py : a.slot === 0 ? 0 : 26;
-        const reach = pixel && a.slot === 0 && pond ? Math.max(80 * sc, pond.x - pond.width * 0.31 - px) : 80 * sc;
+        const onWater = pond && this.assets.preview;
+        const down = onWater ? pond.y - pond.height * (a.slot === 0 ? 0.5 : 0.65) - py : a.slot === 0 ? 0 : 26;
+        const reach = onWater && a.slot === 0 ? Math.max(80 * sc, pond.x - pond.width * 0.31 - px) : 80 * sc;
         for (let k = 0; k < 5; k++) {
           const ph = (this.now / 700 + k * 0.23) % 1;
           const x = a.dir * (reach + (k - 2) * 9 * sc), y = down - 12 * sc - Math.sin(ph * Math.PI) * (24 + k * 6) * sc;
           if (pixel) pixelFx.splash(a.fx, x, y, 1 - ph);
-          else a.fx.circle(x, y, 3 + (k % 2) * 1.5).fill({ color: 0xd6ecf5, alpha: 0.95 * (1 - ph) });
+          else a.fx.ellipse(x, y, 3, 4 + (k % 2)).fill({ color: 0x9ad9df, alpha: .95 * (1 - ph) })
+            .circle(x - 1, y - 1.5, 1.6).fill({ color: 0xfffef5, alpha: 1 - ph });
         }
         const rp = (this.now / 900) % 1;
         if (pixel) pixelFx.ripple(a.fx, a.dir * reach, down + 4, (12 + rp * 26) * sc, (4 + rp * 7) * sc, 1 - rp);
-        else a.fx.ellipse(a.dir * 80 * sc, down + 4, (12 + rp * 26) * sc, (4 + rp * 7) * sc).stroke({ width: 2, color: 0xffffff, alpha: 0.85 * (1 - rp) });
+        else a.fx.ellipse(a.dir * reach, down + 4, (12 + rp * 26) * sc, (4 + rp * 7) * sc).stroke({ width: 2, color: 0xffffff, alpha: 0.85 * (1 - rp) });
       }
       if (a.action === 'bath') {
         for (let k = 0; k < 7; k++) {
           const ph = (this.now / 900 + k * 0.37) % 1;
           const dx = Math.sin(k * 2.4) * 84 * sc;
-          const x = set.pixel ? -a.dir * (12 + Math.abs(dx)) : dx;
+          const x = this.assets.preview ? -a.dir * (12 + Math.abs(dx)) : dx;
           const y = -20 - ph * 150 * sc * 1.3 - (k % 3) * 14;
           if (pixel) pixelFx.bubble(a.fx, x, y, 6 + (k % 3) * 4, 1 - ph);
           else a.fx.circle(x, y, 6 + (k % 3) * 4).fill({ color: 0xffffff, alpha: 0.85 * (1 - ph) }).stroke({ width: 2, color: 0x8fc3da, alpha: 1 - ph });

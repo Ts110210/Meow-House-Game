@@ -1,6 +1,8 @@
 // 规则和存档的自动检查。运行：npm test
 import './pixelIcons';
 import './pixelCats';
+import { GOUACHE_ICON_PATH, GOUACHE_ICON_SIZE, ICON_KEYS, ICON_COLUMNS } from '../src/art/icons';
+import { hideSpot, tunnelHole } from '../src/art/hideaway';
 import { readFileSync, readdirSync } from 'node:fs';
 import { ZONES, MOMENTS, VISITORS, QUESTS, NEIGHBORS, SEASON_EVENTS, SEASON_FINDS, CONFIG, DAY, DECOR, DESTS, FUR_COLORS, GEAR, HOUR, MIN, ROOM_THEMES, SKIN_PRICE, SKIN_SIZE, SKINNABLE, SKINS, SOUVENIRS, decodeLook, encodeLook, skinSize } from '../src/config';
 import { SPRITE, SEASON_IDS } from '../src/config';
@@ -63,6 +65,29 @@ console.log('内置水粉素材');
     .map(f => f.replaceAll('\\', '/')).filter(f => f.endsWith('.png'));
   check('像素清单覆盖全部基础素材', expected.size === PIXEL_ART.files.size && [...expected].every(src => PIXEL_ART.files.has(src)));
   check('像素目录无遗漏', disk.length === expected.size && disk.every(src => expected.has(src)));
+  for (const src of expected) {
+    const [x, y] = sizes.get(src) ?? png(src);
+    if (src.startsWith('pets/')) {
+      check('水粉动作和头像规格 ' + src, src.endsWith('-avatar.png') ? x === aw && y === ah : x === w && y === (src.endsWith('-2.png') ? h2 : h));
+    }
+    if (src.startsWith('ui/')) check('水粉需求气泡为正方形 ' + src, x === y);
+    if (src.startsWith('postcards/')) check('水粉明信片为 3:2 ' + src, x * 2 === y * 3);
+  }
+  check('水粉清单覆盖全部基础素材', sizes.size === expected.size && [...expected].every(src => sizes.has(src)));
+  const [iw, ih] = png(GOUACHE_ICON_PATH.slice(ASSETS.base.length));
+  check('水粉图集覆盖全部图标', iw === ICON_COLUMNS * GOUACHE_ICON_SIZE && ih === Math.ceil(ICON_KEYS.length / ICON_COLUMNS) * GOUACHE_ICON_SIZE);
+  for (const size of [.55, .95]) {
+    const sc = size * 201.6 / SPRITE.cell;
+    const hole = tunnelHole(false, 156, 666, 220, 80);
+    const face = hideSpot('tunnel', false, 156, 666, 220, 80, sc)!;
+    check('水粉双眼在隧道洞内 ' + size, [40, 72].every(eye => Math.abs(face.x + eye * sc - hole.x) < hole.rx)
+      && Math.abs(face.y - 94 * sc - hole.y) < hole.ry / 2);
+    for (const kind of ['box', 'basket']) {
+      const at = ASSETS.objects[kind], rim = at.y - at.height * (1 - at.frontFrom!);
+      const pose = (sleep: boolean) => hideSpot(kind, false, at.x, at.y, 120, at.height, sc, sleep)!.y;
+      check('水粉坐姿和睡姿都在前沿露头 ' + kind + size, pose(false) - 94 * sc < rim && pose(true) - 54 * sc < rim && pose(true) > rim);
+    }
+  }
   for (const src of PIXEL_ART.files) {
     const orig = sizes.get(src);
     const [pw, ph] = png(PIXEL_ART.base + src);

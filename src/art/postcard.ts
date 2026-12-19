@@ -235,10 +235,10 @@ export function renderPostcard(card: CardInfo, sets: (SpriteSet | undefined)[], 
   list.forEach((set, i) => {
     const { pose, frame, flip } = pets[i];
     const x = x0 + i * step - size / 2, y = spot.y - size * 0.9;
-    const tool = i === 0 || (pixel && spot.water) ? card.tool ?? null : null; const upright = pose !== 'sleep' && pose !== 'lick';
+    const tool = i === 0 || (pixelIcon('🛟') && spot.water) ? card.tool ?? null : null; const upright = pose !== 'sleep' && pose !== 'lick';
     const prop = (layer: 'front' | 'back') => {
       if (!tool) return;
-      if (pixel) pixelProp(ctx, tool, layer, x, y, size, flip, upright, !!spot.water, step * (list.length - 1));
+      if (pixelIcon('🛟')) pixelProp(ctx, tool, layer, x, y, size, flip, upright, !!spot.water, step * (list.length - 1));
       else drawProp(ctx, tool, layer, x, y, size, flip, upright);
     };
     if (spot.water) {
@@ -246,7 +246,7 @@ export function renderPostcard(card: CardInfo, sets: (SpriteSet | undefined)[], 
       prop('back');
       ctx.save(); ctx.beginPath(); ctx.rect(x - size, y - size, size * 3, size * 1.72); ctx.clip(); drawFrame(ctx, set, pose, frame, x, y, size, flip); ctx.restore();
       prop('front');
-      if (pixel && pixelIcon('🛟')) return;
+      if (pixelIcon('🛟')) return;
       ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 2.5;
       for (const k of [0.5, 0.66]) { ctx.beginPath(); ctx.ellipse(x + size / 2, y + size * 0.76, size * k, size * k * 0.16, 0, 0.1 * Math.PI, 0.9 * Math.PI); ctx.stroke(); }
       return;

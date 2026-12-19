@@ -2,7 +2,7 @@ import { decodeLook, SPRITE, VISITORS, type Look } from '../config';
 import type { AssetStore } from '../assets';
 
 // 橘猫原画每格的双眼中点。斑纹随头部起伏，爬梯使用独立的末行。
-const eyes: Record<string, [number, number][]> = {
+export const eyes: Record<string, [number, number][]> = {
   idle: [[46, 34], [46, 34], [46, 34], [46, 34]],
   walk: [[47, 34], [47, 34], [47, 34], [46, 33]],
   eat: [[50, 44], [50, 45], [50, 44], [50, 45]],

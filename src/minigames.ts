@@ -51,7 +51,7 @@ export function wandGame(set: SpriteSet, name: string, onDone: (catches: number)
   const { c, W: w, H: h, cv } = f; const ground = h - 34; const size = 150;
   const bg = miniBackdrop(art);
   const plume = bg && pixelIcon('🪶');
-  if (bg) c.imageSmoothingEnabled = false;
+  if (bg) c.imageSmoothingEnabled = art?.assets.theme === 'gouache';
   const feather = { x: w * 0.75, y: h * 0.45, vx: 0, vy: 0, speed: 0 };
   const cat = { x: w * 0.3, dir: 1, state: 'watch' as 'watch' | 'crouch' | 'pounce' | 'bored' | 'dizzy' | 'happy', t: 0, next: 1200, still: 0, fast: 0 };
   let catches = 0, flash = 0, msg = '';
@@ -141,7 +141,7 @@ export function fishingGame(set: SpriteSet, name: string, onDone: (caught: numbe
   const bg = miniBackdrop(art, pond);
   const fishArt = bg && pixelIcon('🐟', ripe ? undefined : 'fry');
   const pawArt = bg && pixelIcon('🐾');
-  if (bg) c.imageSmoothingEnabled = false;
+  if (bg) c.imageSmoothingEnabled = art?.assets.theme === 'gouache';
   type Fish = { x: number; y: number; a: number; v: number; turn: number; gone: number };
   const spawn = (): Fish => { const a = Math.random() * Math.PI * 2; return { x: pond.x + Math.cos(a) * pond.rx * 0.5, y: pond.y + Math.sin(a) * pond.ry * 0.5, a: Math.random() * Math.PI * 2, v: 40 + Math.random() * 40, turn: 0, gone: 0 }; };
   const fish: Fish[] = Array.from({ length: F.fish }, spawn);

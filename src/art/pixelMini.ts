@@ -9,11 +9,14 @@ export interface MiniArt {
 
 // 每局只合成一次。鱼的活动范围和池边共用同一个椭圆。
 export function miniBackdrop(art?: MiniArt, pond?: { x: number; y: number; rx: number; ry: number }) {
-  if (art?.assets.theme !== 'pixel') return;
+  if (!art?.assets.preview) return;
+  const painted = art.assets.theme === 'gouache';
   const bg = document.createElement('canvas');
-  bg.width = 180; bg.height = 150;
+  const scale = painted ? 3 : 1;
+  bg.width = 180 * scale; bg.height = 150 * scale;
   const c = bg.getContext('2d')!;
-  c.imageSmoothingEnabled = false;
+  c.scale(scale, scale);
+  c.imageSmoothingEnabled = painted;
   if (!pond) {
     const room = art.assets.getSkinned('room.zone.living', art.room);
     if (!room) return;
@@ -32,6 +35,15 @@ export function miniBackdrop(art?: MiniArt, pond?: { x: number; y: number; rx: n
   }
 
   const cx = pond.x / 2, cy = pond.y / 2, rx = pond.rx / 2, ry = pond.ry / 2;
+  if (painted) {
+    const grass = art.assets.get('room.zone.garden');
+    const pool = art.assets.getSkinned('object.pond', art.skin('pond'));
+    if (grass && pool) {
+      c.drawImage(grass, grass.width * .05, grass.height * .67, grass.width * .9, grass.height * .33, 0, 0, 180, 150);
+      c.drawImage(pool, cx - rx - 10, cy - ry - 12, (rx + 10) * 2, (ry + 12) * 2);
+      return bg;
+    }
+  }
   const dot = (x: number, y: number, w: number, h: number, color: string) => {
     c.fillStyle = color; c.fillRect(Math.round(x), Math.round(y), w, h);
   };

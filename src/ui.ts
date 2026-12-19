@@ -4,6 +4,7 @@ import { MOMENTS, QUESTS, SEXES, SEX_IDS, type Sex, NEIGHBORS, FIND_KINDS, SEASO
 import { renderPostcard } from './art/postcard';
 import { drawDefaultSheet } from './art/defaultPet';
 import { pixelCat } from './art/pixelCat';
+import { gouacheCat } from './art/gouacheCat';
 import type { Game } from './game';
 import { setToastHandler } from './platform/notify';
 import type { ObjectKind, Scene } from './scene';
@@ -1400,8 +1401,8 @@ export class UI {
     if (!this.previews.has(spriteId)) {
       if (this.previews.size > 8) this.previews.clear();
       const color = spriteId.startsWith('default:') ? spriteId.slice(8) : spriteId;
-      const idle = pixelCat(this.game.assets, spriteId, 'idle');
-      this.previews.set(spriteId, idle ? previewSet(idle, true) : previewSet(drawDefaultSheet(color)));
+      const idle = pixelCat(this.game.assets, spriteId, 'idle') ?? gouacheCat(this.game.assets, spriteId, 'idle');
+      this.previews.set(spriteId, idle ? previewSet(idle, this.game.assets.theme === 'pixel') : previewSet(drawDefaultSheet(color)));
     }
     return this.previews.get(spriteId)!;
   }
